@@ -50,7 +50,7 @@ class RateFetcher:
 			fields=["parent", "item_code", "item_name", "qty", "uom"],
 		)
 		bom_scrap_items = frappe.get_all(
-			"BOM Scrap Item",
+			"BOM Secondary Item",
 			filters={"parent": ["in", bom_names]},
 			fields=["item_code", "item_name", "stock_uom"],
 		)

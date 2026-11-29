@@ -8,3 +8,6 @@ __pycache__
 mpd_customizations/public/drive
 mpd_customizations/www/drive.html
 drive_ui/node_modules
+mpd_customizations/public/boards
+mpd_customizations/www/boards.html
+boards_ui/node_modules

@@ -10,7 +10,7 @@ class MeetingNote(Document):
 			return []
 		tasks = frappe.get_all(
 			"Task",
-			filters={"project": self.project, "status": ["in", ["Open", "Working", "Pending Review"]]},
+			filters={"project": self.project, "status": ["in", ["Overdue", "Open", "Working", "Pending Review"]]},
 			fields=["name", "subject", "_assign", "exp_end_date", "status", "priority"],
 			order_by="exp_end_date asc",
 			limit=200,
@@ -42,7 +42,7 @@ class MeetingNote(Document):
 			"mpd_customizations.meeting_notes.action_extraction.pipeline.run_transcription",
 			meeting_note_name=self.name,
 			queue="long",
-			timeout=900,
+			timeout=4 * 3600,
 		)
 
 	@frappe.whitelist()
@@ -120,7 +120,7 @@ class MeetingNote(Document):
 
 	@frappe.whitelist()
 	def reset_to_draft(self):
-		if self.status not in ("Transcribing", "Processing"):
+		if self.status not in ("Transcribing", "Processing", "Failed"):
 			frappe.throw(_("Can only reset from Transcribing or Processing status."))
 		frappe.db.set_value("Meeting Note", self.name, "status", "Draft")
 		frappe.db.commit()

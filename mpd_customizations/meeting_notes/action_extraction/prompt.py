@@ -22,6 +22,9 @@ def build_speaker_id_prompt(attendees):
 
 ## Instructions
 Look at the transcript and map each speaker label (Speaker 0, Speaker 1, etc.) to a real person.
+Long meetings are transcribed in ~55-minute parts, each diarized on its own. Then labels look like
+"Speaker 2.1" (part 2, speaker 1), and the same person usually appears under one label per part.
+Map every label you see, including all parts.
 
 Clues to use:
 - Names used when addressing someone: "Thanks Rahul" → the person being thanked is Rahul

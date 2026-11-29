@@ -12,7 +12,8 @@ dependencies = [
     "scikit-learn==1.8.0",
     "mcp>=1.0",
     "sarvamai==0.1.28",
-    "pypdf>=6.8.0"
+    "pypdf>=6.8.0",
+    "imageio-ffmpeg==0.8.2",
     # Frappe is installed and managed by bench. This app runs on Frappe 16.
 ]
 

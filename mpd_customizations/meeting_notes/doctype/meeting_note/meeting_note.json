@@ -9,6 +9,11 @@
   "project",
   "meeting_date",
   "status",
+  "column_break_rec",
+  "recording_started_at",
+  "last_heartbeat",
+  "duration_seconds",
+  "task_actions",
   "section_attendees",
   "attendees",
   "section_open_tasks",
@@ -33,7 +38,9 @@
    "fieldtype": "Link",
    "label": "Project",
    "options": "Project",
-   "reqd": 1
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
   },
   {
    "default": "now",
@@ -47,8 +54,41 @@
    "fieldname": "status",
    "fieldtype": "Select",
    "label": "Status",
-   "options": "Draft\nTranscribing\nProcessing\nReview\nCompleted",
+   "options": "Draft\nRecording\nTranscribing\nProcessing\nReview\nCompleted\nFailed",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "column_break_rec",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "recording_started_at",
+   "fieldtype": "Datetime",
+   "label": "Recording Started At",
    "read_only": 1
+  },
+  {
+   "fieldname": "last_heartbeat",
+   "fieldtype": "Datetime",
+   "label": "Last Audio Received",
+   "read_only": 1,
+   "description": "Updated every time the browser uploads an audio segment. If this goes stale the server finishes the meeting on its own."
+  },
+  {
+   "fieldname": "duration_seconds",
+   "fieldtype": "Int",
+   "label": "Duration (seconds)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "task_actions",
+   "fieldtype": "Long Text",
+   "label": "Task Actions",
+   "read_only": 1,
+   "hidden": 1,
+   "description": "JSON list of task changes the AI made for this meeting."
   },
   {
    "fieldname": "section_attendees",
@@ -116,7 +156,7 @@
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-04-20 00:00:00.000000",
+ "modified": "2026-11-29 00:00:00.000000",
  "modified_by": "Administrator",
  "module": "Meeting Notes",
  "name": "Meeting Note",

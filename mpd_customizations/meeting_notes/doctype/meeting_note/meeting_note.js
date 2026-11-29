@@ -1,34 +1,32 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// Meeting Note — frontend controller
-// Sections:
-//   1. form_refresh entry point
-//   2. Recording state machine (audio capture only — no live transcription)
-//   3. Extract Actions handler
-//   4. Review dialog
-//   5. Private helpers
+// Meeting Note — desk form
+//
+// Recording and processing happen on the project board (/boards), which is a
+// single screen: record → server transcribes (55-minute chunks) → tasks are
+// updated automatically. This form is for looking at a meeting's data; the
+// review dialog below is only for older meetings left in "Review".
 // ─────────────────────────────────────────────────────────────────────────────
 
 frappe.ui.form.on("Meeting Note", {
-
-    // ─────────────────────────────────────────────────────────────────────────
-    // 1. FORM REFRESH
-    // ─────────────────────────────────────────────────────────────────────────
-
     refresh(frm) {
-        _initMeetingState(frm);
-        _renderButtons(frm);
-
-        if (frm.doc.status === "Transcribing" || frm.doc.status === "Processing") {
-            _startPolling(frm);
+        if (!frm.is_new() && frm.doc.project) {
+            frm.add_custom_button(__("Open Meeting"), () => {
+                window.location.href =
+                    `/boards/p/${encodeURIComponent(frm.doc.project)}?meeting=${encodeURIComponent(frm.doc.name)}`;
+            }).addClass("btn-primary");
         }
 
-        if (frm.doc.project) {
-            _loadTaskTable(frm);
+        if (frm.doc.status === "Review") {
+            frm.add_custom_button(__("Review Actions"), () => _openReviewDialog(frm));
         }
-    },
 
-    onload(frm) {
-        _initMeetingState(frm);
+        if (["Recording", "Transcribing", "Processing"].includes(frm.doc.status)) {
+            frm.dashboard.set_headline(
+                __("This meeting is {0}. It finishes on the server; the page shows the result when done.", [frm.doc.status.toLowerCase()])
+            );
+        }
+
+        if (frm.doc.project) _loadTaskTable(frm);
     },
 
     project(frm) {
@@ -42,187 +40,7 @@ frappe.ui.form.on("Meeting Note", {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 2. RECORDING STATE MACHINE
-// Captures raw audio only. Transcription + diarization happens server-side
-// when the user clicks "Extract Actions".
-// ─────────────────────────────────────────────────────────────────────────────
-
-function _initMeetingState(frm) {
-    if (frm._meetingState) return;
-    frm._meetingState = {
-        isRecording: false,
-        audioChunks: [],
-        mediaRecorder: null,
-        pollingTimer: null,
-    };
-}
-
-async function _startRecording(frm) {
-    const state = frm._meetingState;
-    if (state.isRecording) return;
-
-    // Save the doc first so audio upload has a valid docname to attach to
-    if (frm.is_new() || frm.is_dirty()) {
-        try {
-            await frm.save();
-        } catch (e) {
-            frappe.msgprint({ title: __("Save Failed"), message: __("Please fill all required fields before recording."), indicator: "red" });
-            return;
-        }
-    }
-
-    let stream;
-    try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    } catch (e) {
-        frappe.msgprint({ title: __("Microphone Error"), message: e.message, indicator: "red" });
-        return;
-    }
-
-    state.audioChunks = [];
-    const mediaRecorder = new MediaRecorder(stream, { mimeType: "audio/webm", audioBitsPerSecond: 16000 });
-    state.mediaRecorder = mediaRecorder;
-
-    mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) state.audioChunks.push(e.data);
-    };
-    mediaRecorder.start(1000);
-
-    state.isRecording = true;
-    // Auto-stop after 55 minutes
-    state.autoStopTimer = setTimeout(() => {
-        frappe.show_alert({ message: __("Recording stopped automatically after 55 minutes."), indicator: "orange" });
-        _stopRecording(frm);
-    }, 55 * 60 * 1000);
-
-    _setRecordingIndicator(frm, true);
-    _renderButtons(frm);
-}
-
-async function _stopRecording(frm) {
-    const state = frm._meetingState;
-    if (!state.isRecording) return;
-
-    state.mediaRecorder.stop();
-    state.mediaRecorder.stream.getTracks().forEach(t => t.stop());
-    state.isRecording = false;
-    if (state.autoStopTimer) { clearTimeout(state.autoStopTimer); state.autoStopTimer = null; }
-
-    _setRecordingIndicator(frm, false);
-    await _uploadAudio(frm);
-    _renderButtons(frm);
-}
-
-async function _uploadAudio(frm) {
-    const state = frm._meetingState;
-    if (!state.audioChunks.length) return;
-
-    const blob = new Blob(state.audioChunks, { type: "audio/webm" });
-    const filename = `meeting-${frm.doc.name}-${Date.now()}.webm`;
-    const file = new File([blob], filename, { type: "audio/webm" });
-
-    const formData = new FormData();
-    formData.append("file", file, filename);
-    formData.append("doctype", "Meeting Note");
-    formData.append("docname", frm.doc.name);
-    formData.append("fieldname", "audio_file");
-    formData.append("is_private", "1");
-
-    frappe.show_alert({ message: __("Uploading audio…"), indicator: "blue" });
-
-    try {
-        const res = await fetch("/api/method/upload_file", {
-            method: "POST",
-            headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
-            body: formData,
-        });
-        const data = await res.json();
-        if (data.message && data.message.file_url) {
-            frm.set_value("audio_file", data.message.file_url);
-            await frm.save();
-            frappe.show_alert({ message: __("Audio saved."), indicator: "green" });
-            _renderButtons(frm);
-        }
-    } catch (err) {
-        console.warn("Audio upload failed:", err);
-        frappe.show_alert({ message: __("Audio upload failed."), indicator: "red" });
-    }
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 3. TRANSCRIBE + EXTRACT ACTIONS HANDLERS
-// ─────────────────────────────────────────────────────────────────────────────
-
-function _transcribeAudio(frm) {
-    frappe.confirm(
-        __("Transcribe the audio with speaker diarization? This may take a few minutes."),
-        async () => {
-            try {
-                await frm.call("start_transcription");
-                frappe.show_alert({
-                    message: __("Transcription started. Page will update when complete."),
-                    indicator: "blue",
-                });
-                await frm.reload_doc();
-                _startPolling(frm);
-            } catch (e) {
-                frappe.msgprint({ title: __("Error"), message: e.message, indicator: "red" });
-            }
-        }
-    );
-}
-
-function _extractActions(frm) {
-    frappe.confirm(
-        __("Extract action items from the transcript using AI? Tasks will be created for review."),
-        async () => {
-            try {
-                await frm.call("start_extraction");
-                frappe.show_alert({
-                    message: __("Extraction started. Page will update automatically when complete."),
-                    indicator: "blue",
-                });
-                await frm.reload_doc();
-                _startPolling(frm);
-            } catch (e) {
-                frappe.msgprint({ title: __("Error"), message: e.message, indicator: "red" });
-            }
-        }
-    );
-}
-
-function _startPolling(frm) {
-    const state = frm._meetingState;
-    if (state.pollingTimer) return;
-
-    const msg = frm.doc.status === "Transcribing"
-        ? __("Transcribing audio with speaker diarization…")
-        : __("Extracting action items…");
-    const indicator = frm.page.add_inner_message(
-        `<span class="text-muted"><i class="fa fa-spinner fa-spin"></i> ${msg}</span>`
-    );
-
-    state.pollingTimer = setInterval(async () => {
-        try {
-            const r = await frappe.call({
-                method: "frappe.client.get_value",
-                args: { doctype: "Meeting Note", fieldname: "status", filters: { name: frm.docname } },
-            });
-            const status = r.message && r.message.status;
-            if (status && status !== "Transcribing" && status !== "Processing") {
-                clearInterval(state.pollingTimer);
-                state.pollingTimer = null;
-                if (indicator && indicator.remove) indicator.remove();
-                await frm.reload_doc();
-            }
-        } catch (e) { /* ignore transient errors */ }
-    }, 10000);
-}
-
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 4. REVIEW DIALOG
+// REVIEW DIALOG (legacy meetings in "Review" status)
 // ─────────────────────────────────────────────────────────────────────────────
 
 async function _openReviewDialog(frm) {
@@ -379,51 +197,8 @@ async function _submitReview(frm, tasks, values) {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 5. PRIVATE HELPERS
+// HELPERS
 // ─────────────────────────────────────────────────────────────────────────────
-
-function _renderButtons(frm) {
-    frm.clear_custom_buttons();
-
-    const state = frm._meetingState;
-    const status = frm.doc.status;
-
-    if (status === "Draft") {
-        if (state.isRecording) {
-            frm.add_custom_button(
-                `<span style="color:#e74c3c">&#9632; ${__("Stop Recording")}</span>`,
-                () => _stopRecording(frm)
-            );
-        } else {
-            frm.add_custom_button(
-                `&#9679; ${__("Start Recording")}`,
-                () => _startRecording(frm)
-            );
-        }
-
-        if (frm.doc.audio_file && !state.isRecording) {
-            const label = frm.doc.transcript ? __("Re-transcribe Audio") : __("Transcribe Audio");
-            frm.add_custom_button(label, () => _transcribeAudio(frm), __("Actions"));
-        }
-
-        if (frm.doc.transcript && !state.isRecording) {
-            frm.add_custom_button(__("Extract Actions"), () => _extractActions(frm), __("Actions"));
-        }
-    }
-
-    if (status === "Review") {
-        frm.add_custom_button(__("Review Actions"), () => _openReviewDialog(frm), __("Actions"));
-    }
-
-    if (status === "Transcribing" || status === "Processing") {
-        frm.add_custom_button(__("Reset to Draft"), () => {
-            frappe.confirm(
-                __("Reset this meeting note back to Draft? The background job will be abandoned and you can retry."),
-                () => frm.call("reset_to_draft").then(() => frm.reload_doc())
-            );
-        }, __("Actions"));
-    }
-}
 
 async function _loadTaskTable(frm) {
     const wrapper = frm.get_field("project_tasks_html").$wrapper;
@@ -472,22 +247,4 @@ async function _loadTaskTable(frm) {
             <tbody>${rows}</tbody>
         </table>
     `);
-}
-
-
-function _setRecordingIndicator(frm, isRecording) {
-    frm.layout.wrapper.find(".recording-indicator").remove();
-
-    if (isRecording) {
-        const indicator = $(`
-            <div class="recording-indicator alert alert-danger d-flex align-items-center" style="margin: 8px 0;">
-                <span style="width:10px;height:10px;border-radius:50%;background:#e74c3c;
-                             display:inline-block;margin-right:8px;
-                             animation:blink 1s step-start infinite;"></span>
-                <strong>${__("Recording in progress…")}</strong>
-            </div>
-            <style>@keyframes blink { 50% { opacity: 0; } }</style>
-        `);
-        frm.layout.wrapper.find("[data-fieldname='section_recording']").after(indicator);
-    }
 }

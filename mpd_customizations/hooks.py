@@ -74,7 +74,8 @@ fixtures = [
 doctype_js["Meeting Note"] = "meeting_notes/doctype/meeting_note/meeting_note.js"
 
 scheduler_events["cron"] = {
-	"*/15 * * * *": [
+	# Finishes recordings whose browser went away, and fails jobs that died.
+	"*/5 * * * *": [
 		"mpd_customizations.meeting_notes.action_extraction.pipeline.reset_stuck_jobs",
 	],
 }
@@ -112,6 +113,7 @@ drive_inbox_handlers = {
 website_route_rules = [
 	{"from_route": "/drive/<path:app_path>", "to_route": "drive"},
 	{"from_route": "/compliance/<path:app_path>", "to_route": "compliance"},
+	{"from_route": "/boards/<path:app_path>", "to_route": "boards"},
 ]
 
 has_permission = {
@@ -155,6 +157,9 @@ fixtures.append({"dt": "Role", "filters": [["name", "in", ["Compliance Manager",
 commands = ["mpd_customizations.commands"]
 
 doctype_js["Project"] = "public/js/project_custom.js"
+
+# Ctrl+Shift+M from anywhere in desk opens the Projects board (/boards).
+app_include_js = ["/assets/mpd_customizations/js/boards_shortcut.js"]
 
 fixtures.insert(0, {"dt": "Custom Field", "filters": [["dt", "in", ["Task"]]]})
 fixtures.insert(

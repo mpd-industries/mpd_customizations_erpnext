@@ -378,7 +378,7 @@ class CostingEngine:
 			fields=["parent", "item_code", "item_name", "qty", "uom"],
 		)
 		all_scrap_items = frappe.get_all(
-			"BOM Scrap Item",
+			"BOM Secondary Item",
 			filters={"parent": ["in", bom_names]},
 			fields=["parent", "item_code", "item_name", "stock_qty", "stock_uom"],
 		)

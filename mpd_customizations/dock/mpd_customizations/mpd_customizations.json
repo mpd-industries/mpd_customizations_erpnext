@@ -8,6 +8,14 @@
   {
    "added": 0,
    "hidden": 0,
+   "icon": "kanban",
+   "link_type": "URL",
+   "title": "Projects",
+   "url": "/boards"
+  },
+  {
+   "added": 0,
+   "hidden": 0,
    "icon": "folder",
    "link_type": "URL",
    "title": "Drive",
@@ -46,7 +54,7 @@
    "title": "XFloor CMS"
   }
  ],
- "modified": "2026-11-03 12:45:00.000000",
+ "modified": "2026-11-29 00:00:00.000000",
  "modified_by": "Administrator",
  "mount_on": "erpnext",
  "name": "mpd_customizations",

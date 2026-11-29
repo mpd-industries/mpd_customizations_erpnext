@@ -7,7 +7,7 @@ from frappe import _
 
 def get_backlog(project, status_filter=None):
 	if status_filter is None:
-		status_filter = ["Open", "Working", "Pending Review"]
+		status_filter = ["Open", "Working", "Pending Review", "Overdue"]
 
 	_fields = ["name", "subject", "status", "_assign", "priority", "md_description", "exp_end_date"]
 
@@ -68,6 +68,9 @@ def update_existing_task(
 
 	if new_due_date:
 		task.exp_end_date = new_due_date
+		# A late task given a new future date is no longer overdue.
+		if task.status == "Overdue" and str(new_due_date) >= frappe.utils.nowdate():
+			task.status = "Open"
 		changed = True
 
 	if new_status:

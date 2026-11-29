@@ -22,24 +22,62 @@ BATCH_SIZE = 5
 # ─── public entry points ──────────────────────────────────────────────────────
 
 
-def run_transcription(meeting_note_name):
+def run_meeting(meeting_note_name):
+	"""Full server-side chain: audio -> transcript -> task updates -> Completed.
+
+	Runs as one background job so nothing depends on the user's browser staying open.
+	"""
 	doc = frappe.get_doc("Meeting Note", meeting_note_name)
 	try:
-		_validate_sarvam_key()
-		doc.transcript = _transcribe_with_diarization(doc)
-		doc.status = "Draft"
-		doc.extraction_log = "Transcription completed."
-		doc.save(ignore_permissions=True)
+		if not doc.transcript:
+			_set_status(meeting_note_name, "Transcribing", "Building audio and transcribing…")
+			from mpd_customizations.meeting_notes import audio
+
+			transcript = audio.transcribe(doc)
+			frappe.db.set_value("Meeting Note", meeting_note_name, "transcript", transcript)
+			frappe.db.commit()
+	except Exception:
+		_fail(meeting_note_name, "Transcription")
+		return
+
+	_set_status(meeting_note_name, "Processing", "Transcript ready. Updating tasks…")
+	run(meeting_note_name, auto_apply=True)
+
+
+def run_transcription(meeting_note_name):
+	"""Transcribe only (kept for the MCP tools and older callers)."""
+	doc = frappe.get_doc("Meeting Note", meeting_note_name)
+	try:
+		from mpd_customizations.meeting_notes import audio
+
+		transcript = audio.transcribe(doc)
+		frappe.db.set_value(
+			"Meeting Note",
+			meeting_note_name,
+			{"transcript": transcript, "status": "Draft", "extraction_log": "Transcription completed."},
+		)
 		frappe.db.commit()
 	except Exception:
-		doc.status = "Draft"
-		doc.extraction_log = frappe.get_traceback()
-		doc.save(ignore_permissions=True)
-		frappe.db.commit()
-		frappe.log_error(frappe.get_traceback(), f"Meeting Note Transcription Failed: {meeting_note_name}")
+		_fail(meeting_note_name, "Transcription")
 
 
-def run(meeting_note_name):
+def _set_status(name, status, log=None):
+	values = {"status": status}
+	if log is not None:
+		values["extraction_log"] = log
+	frappe.db.set_value("Meeting Note", name, values)
+	frappe.db.commit()
+	frappe.publish_realtime("meeting_note_update", {"name": name, "status": status}, after_commit=False)
+
+
+def _fail(name, stage):
+	tb = frappe.get_traceback()
+	frappe.db.rollback()
+	_set_status(name, "Failed", f"{stage} failed.\n\n{tb}")
+	frappe.log_error(tb, f"Meeting Note {stage} Failed: {name}")
+
+
+def run(meeting_note_name, auto_apply=False):
 	"""
 	Pipeline:
 	  1. Identify speakers
@@ -49,6 +87,7 @@ def run(meeting_note_name):
 	"""
 	doc = frappe.get_doc("Meeting Note", meeting_note_name)
 	log_entries = []
+	actions = []
 
 	try:
 		import litellm
@@ -87,7 +126,7 @@ def run(meeting_note_name):
 		# ── Step 3: Process tasks in batches of BATCH_SIZE ───────────────────
 		for i in range(0, len(open_tasks), BATCH_SIZE):
 			batch = open_tasks[i : i + BATCH_SIZE]
-			results = _process_task_batch(batch, doc, attendees, speaker_map_text, litellm, kwargs)
+			results = _process_task_batch(batch, doc, attendees, speaker_map_text, litellm, kwargs, actions)
 			log_entries.append(
 				{
 					"step": "task_batch",
@@ -99,7 +138,7 @@ def run(meeting_note_name):
 
 		# ── Step 4: New tasks + reopen recently-closed ────────────────────────
 		result = _extract_and_reopen(
-			open_tasks, recent_closed, doc, attendees, speaker_map_text, litellm, kwargs
+			open_tasks, recent_closed, doc, attendees, speaker_map_text, litellm, kwargs, actions
 		)
 		log_entries.append({"step": "new_tasks_and_reopen", "result": result})
 
@@ -111,50 +150,66 @@ def run(meeting_note_name):
 		doc.reload()
 		doc.extraction_log = json.dumps(log_entries, indent=2, ensure_ascii=False)
 		doc.meeting_summary = summary
-		doc.status = "Review"
+		doc.task_actions = json.dumps(actions, ensure_ascii=False)
+		# Task updates are applied as the AI makes them (new tasks are created and
+		# assigned immediately), so the server-driven flow finishes as Completed.
+		doc.status = "Completed" if auto_apply else "Review"
 		doc.save(ignore_permissions=True)
 		frappe.db.commit()
+		frappe.publish_realtime("meeting_note_update", {"name": doc.name, "status": doc.status})
 
 	except Exception:
-		tb = frappe.get_traceback()
-		frappe.db.set_value(
-			"Meeting Note",
-			meeting_note_name,
-			{
-				"status": "Draft",
-				"extraction_log": tb,
-			},
-		)
-		frappe.db.commit()
-		frappe.log_error(tb, f"Meeting Note Extraction Failed: {meeting_note_name}")
+		if actions:
+			frappe.db.set_value("Meeting Note", meeting_note_name, "task_actions", json.dumps(actions))
+			frappe.db.commit()
+		_fail(meeting_note_name, "Extraction")
+
+
+RECORDING_IDLE_MINUTES = 10
+STUCK_JOB_MINUTES = 180
 
 
 def reset_stuck_jobs():
+	"""Scheduler (every 15 min): finish abandoned recordings, fail jobs that died."""
 	import frappe.utils
 
-	cutoff = frappe.utils.add_to_date(frappe.utils.now_datetime(), minutes=-30)
-	stuck = frappe.get_all(
-		"Meeting Note",
-		filters={"status": ["in", ["Processing", "Transcribing"]], "modified": ["<", cutoff]},
-		fields=["name"],
-	)
+	now = frappe.utils.now_datetime()
 
-	for row in stuck:
-		frappe.db.set_value(
-			"Meeting Note",
-			row.name,
-			{
-				"status": "Draft",
-				"extraction_log": "Reset by scheduler: job did not complete within 30 minutes.",
-			},
+	# A recording whose browser stopped sending audio (laptop closed, crash, power cut)
+	# is finished on the server with whatever audio already arrived.
+	idle_cutoff = frappe.utils.add_to_date(now, minutes=-RECORDING_IDLE_MINUTES)
+	for row in frappe.get_all(
+		"Meeting Note",
+		filters={"status": "Recording", "last_heartbeat": ["<", idle_cutoff]},
+		pluck="name",
+	):
+		from mpd_customizations.meeting_notes.api import finish_recording
+
+		try:
+			finish_recording(row, reason="Browser stopped sending audio; finished by the server.")
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), f"Could not auto-finish Meeting Note {row}")
+
+	# Recordings that never sent a single segment.
+	for row in frappe.get_all(
+		"Meeting Note",
+		filters={"status": "Recording", "last_heartbeat": ["is", "not set"], "modified": ["<", idle_cutoff]},
+		pluck="name",
+	):
+		_set_status(row, "Failed", "No audio was received from the browser.")
+
+	stuck_cutoff = frappe.utils.add_to_date(now, minutes=-STUCK_JOB_MINUTES)
+	for row in frappe.get_all(
+		"Meeting Note",
+		filters={"status": ["in", ["Processing", "Transcribing"]], "modified": ["<", stuck_cutoff]},
+		pluck="name",
+	):
+		_set_status(
+			row, "Failed", f"Background job did not finish within {STUCK_JOB_MINUTES} minutes. Use Retry."
 		)
 		frappe.log_error(
-			f"Meeting Note {row.name} was stuck for >30 min and has been reset.",
-			"Meeting Note Stuck Job Reset",
+			f"Meeting Note {row} was stuck and has been marked Failed.", "Meeting Note Stuck Job"
 		)
-
-	if stuck:
-		frappe.db.commit()
 
 
 # ─── pipeline steps ───────────────────────────────────────────────────────────
@@ -162,7 +217,7 @@ def reset_stuck_jobs():
 
 def _identify_speakers(doc, attendees, litellm, kwargs):
 	system_prompt = build_speaker_id_prompt(attendees)
-	transcript_sample = doc.transcript[:3000]
+	transcript_sample = _speaker_sample(doc.transcript)
 
 	try:
 		response = litellm.completion(
@@ -174,7 +229,7 @@ def _identify_speakers(doc, attendees, litellm, kwargs):
 			api_key=kwargs["api_key"],
 			api_base=kwargs["api_base"],
 			**({"extra_headers": kwargs["extra_headers"]} if kwargs.get("extra_headers") else {}),
-			max_tokens=500,
+			max_tokens=1000,
 		)
 		raw = response.choices[0].message.content or "{}"
 		raw = raw.strip().strip("```json").strip("```").strip()
@@ -184,7 +239,28 @@ def _identify_speakers(doc, attendees, litellm, kwargs):
 		return {}
 
 
-def _process_task_batch(tasks, doc, attendees, speaker_map_text, litellm, kwargs):
+def _speaker_sample(transcript, per_speaker=6, head_chars=3000, max_chars=9000):
+	"""Opening of the meeting plus a few lines from every speaker label.
+
+	Long meetings have per-chunk labels, so the first few thousand characters
+	would miss most of them.
+	"""
+	import re
+
+	sample = [transcript[:head_chars]]
+	seen = {}
+	for line in transcript.splitlines():
+		m = re.match(r"(Speaker [^\s\[]+)", line)
+		if not m:
+			continue
+		label = m.group(1)
+		if seen.get(label, 0) < per_speaker:
+			seen[label] = seen.get(label, 0) + 1
+			sample.append(line)
+	return "\n".join(sample)[:max_chars]
+
+
+def _process_task_batch(tasks, doc, attendees, speaker_map_text, litellm, kwargs, actions=None):
 	"""
 	One LLM call for up to BATCH_SIZE tasks.
 	LLM calls update_existing_task for each task it finds discussed; skips the rest.
@@ -197,7 +273,7 @@ def _process_task_batch(tasks, doc, attendees, speaker_map_text, litellm, kwargs
 	)
 
 	task_details = "\n\n".join(_format_task_for_prompt(t) for t in tasks)
-	user_message = f"{task_details}\n\n" f"--- FULL TRANSCRIPT ---\n{doc.transcript}\n--- END ---"
+	user_message = f"{task_details}\n\n--- FULL TRANSCRIPT ---\n{doc.transcript}\n--- END ---"
 
 	messages = [
 		{"role": "system", "content": system_prompt},
@@ -205,7 +281,9 @@ def _process_task_batch(tasks, doc, attendees, speaker_map_text, litellm, kwargs
 	]
 
 	# Allow up to 4 rounds per task in the batch
-	return _run_tool_loop(messages, TASK_UPDATE_TOOLS, litellm, kwargs, max_rounds=len(tasks) * 4)
+	return _run_tool_loop(
+		messages, TASK_UPDATE_TOOLS, litellm, kwargs, max_rounds=len(tasks) * 4, actions=actions
+	)
 
 
 def _generate_summary(doc, attendees, speaker_map_text, litellm, kwargs):
@@ -235,7 +313,9 @@ def _generate_summary(doc, attendees, speaker_map_text, litellm, kwargs):
 		return ""
 
 
-def _extract_and_reopen(open_tasks, recent_closed, doc, attendees, speaker_map_text, litellm, kwargs):
+def _extract_and_reopen(
+	open_tasks, recent_closed, doc, attendees, speaker_map_text, litellm, kwargs, actions=None
+):
 	system_prompt = build_new_tasks_prompt(
 		attendees=attendees,
 		speaker_map_text=speaker_map_text,
@@ -264,13 +344,13 @@ def _extract_and_reopen(open_tasks, recent_closed, doc, attendees, speaker_map_t
 	]
 
 	all_tools = NEW_TASK_TOOLS + REOPEN_TOOLS
-	return _run_tool_loop(messages, all_tools, litellm, kwargs, max_rounds=15)
+	return _run_tool_loop(messages, all_tools, litellm, kwargs, max_rounds=15, actions=actions)
 
 
 # ─── tool execution ───────────────────────────────────────────────────────────
 
 
-def _run_tool_loop(messages, tools, litellm, kwargs, max_rounds=5):
+def _run_tool_loop(messages, tools, litellm, kwargs, max_rounds=5, actions=None):
 	call_kwargs = dict(
 		model=kwargs["model"],
 		api_key=kwargs["api_key"],
@@ -282,7 +362,7 @@ def _run_tool_loop(messages, tools, litellm, kwargs, max_rounds=5):
 		call_kwargs["extra_headers"] = kwargs["extra_headers"]
 
 	msg = None
-	for _ in range(max_rounds):
+	for _round in range(max_rounds):
 		response = litellm.completion(messages=messages, **call_kwargs)
 		msg = response.choices[0].message
 		messages.append({"role": "assistant", "content": msg.content or "", "tool_calls": msg.tool_calls})
@@ -298,6 +378,8 @@ def _run_tool_loop(messages, tools, litellm, kwargs, max_rounds=5):
 				fn_args = {}
 
 			result = _dispatch_tool(fn_name, fn_args)
+			if actions is not None and isinstance(result, dict) and not result.get("error"):
+				actions.append(_describe_action(fn_name, fn_args, result))
 
 			messages.append(
 				{
@@ -325,6 +407,18 @@ def _dispatch_tool(name, args):
 	except Exception as exc:
 		frappe.log_error(frappe.get_traceback(), f"Tool call failed: {name}")
 		return {"error": str(exc), "tool": name}
+
+
+def _describe_action(name, args, result):
+	task = result.get("name") or result.get("task") or args.get("task_name")
+	kind = {
+		"update_existing_task": "updated",
+		"reopen_task": "reopened",
+		"create_pending_task": "created",
+		"create_subtask": "created",
+	}.get(name, name)
+	note = args.get("comment") or args.get("subject") or ""
+	return {"task": task, "action": kind, "note": note[:300]}
 
 
 # ─── formatting helpers ───────────────────────────────────────────────────────
@@ -424,76 +518,3 @@ def _openrouter_headers(api_base, model):
 			"X-Title": "MPD Meeting Notes - Action Extraction",
 		}
 	return {}
-
-
-# ─── audio transcription ─────────────────────────────────────────────────────
-
-
-def _get_audio_bytes(file_url):
-	if "generate_file" in file_url or "frappe_s3_attachment" in file_url:
-		from frappe_s3_attachment.files import key_from_url, read_s3_bytes
-
-		s3_key = key_from_url(file_url)
-		if not s3_key:
-			frappe.throw(f"Cannot parse S3 key from audio URL: {file_url}")
-		return read_s3_bytes(s3_key), s3_key.split("/")[-1]
-
-	file_path = frappe.get_site_path(file_url.lstrip("/"))
-	with open(file_path, "rb") as f:
-		return f.read(), os.path.basename(file_url)
-
-
-def _transcribe_with_diarization(doc):
-	import os as _os
-	import tempfile
-
-	from sarvamai import SarvamAI
-
-	api_key = os.environ.get("SARVAM_API_KEY") or frappe.conf.get("sarvam_api_key")
-	audio_bytes, filename = _get_audio_bytes(doc.audio_file)
-
-	client = SarvamAI(api_subscription_key=api_key)
-
-	job = client.speech_to_text_job.create_job(
-		model="saaras:v4",
-		language_code="unknown",
-		with_diarization=True,
-		mode="codemix",
-	)
-
-	with tempfile.TemporaryDirectory() as tmp_dir:
-		audio_path = _os.path.join(tmp_dir, filename)
-		with open(audio_path, "wb") as f:
-			f.write(audio_bytes)
-
-		job.upload_files([audio_path])
-		job.start()
-		job.wait_until_complete(poll_interval=10, timeout=900)
-
-		if job.is_failed():
-			frappe.throw("Sarvam diarization job failed.")
-
-		output_dir = _os.path.join(tmp_dir, "out")
-		job.download_outputs(output_dir)
-
-		entries = []
-		for fname in _os.listdir(output_dir):
-			if not fname.endswith(".json"):
-				continue
-			with open(_os.path.join(output_dir, fname)) as f:
-				data = json.load(f)
-			diarized = data.get("diarized_transcript") or {}
-			entries.extend(diarized.get("entries", []))
-
-	entries.sort(key=lambda e: e.get("start_time_seconds", 0))
-
-	lines = []
-	for entry in entries:
-		speaker = entry.get("speaker_id", "?")
-		text = entry.get("transcript", "")
-		start = int(float(entry.get("start_time_seconds", 0)))
-		end = int(float(entry.get("end_time_seconds", 0)))
-		ts = f"{start // 60}:{start % 60:02d}-{end // 60}:{end % 60:02d}"
-		lines.append(f"Speaker {speaker} [{ts}]: {text}")
-
-	return "\n".join(lines)
