@@ -9,8 +9,8 @@ def _make_doc(item="PAINT-001", processor="PROC-001"):
 	doc = MagicMock()
 	doc.item = item
 	doc.processor = processor
-	doc.production_days = 30
-	doc.supplier_financing_rate_pct = 12.0
+	doc.city = "Indore"
+	doc.scrap_lines = []
 	doc.rate_lines = []
 	doc.processing_lines = []
 
@@ -47,10 +47,18 @@ def _make_rate_option(item="MAT-001", city="Indore", rate=105.0, freshness="Curr
 		supplier="SUP-001",
 		rate_source_ref="MR-002",
 		supplier_credit_days=credit,
+		# The fetcher costs on the stored 60-day-equivalent rate.
+		rate_60d_equivalent=rate,
 	)
 
 
 class TestRateFetcher(unittest.TestCase):
+	def setUp(self):
+		# No Item Alternatives unless a test sets some.
+		patcher = patch("mpd_customizations.costing.services.rm_insights.alternatives", return_value={})
+		patcher.start()
+		self.addCleanup(patcher.stop)
+
 	def test_preserve_overrides_keeps_working_values(self):
 		from mpd_customizations.costing.services.rate_fetcher import RateFetcher
 
@@ -72,6 +80,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-001", "item_name": "M1", "qty": 0.5, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict
@@ -109,6 +118,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-001", "item_name": "M1", "qty": 0.5, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict
@@ -142,6 +152,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-NEW", "item_name": "New", "qty": 0.3, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict
@@ -158,3 +169,50 @@ class TestRateFetcher(unittest.TestCase):
 		new_line = doc.rate_lines[0]
 		self.assertEqual(new_line["working_rate"], 50.0)
 		self.assertEqual(new_line["fetched_rate"], 50.0)
+
+
+class TestAlternatives(unittest.TestCase):
+	"""An item with no price of its own takes the newest price among its Item Alternatives."""
+
+	def _resolve(self, alts, options):
+		from mpd_customizations.costing.services.rate_fetcher import _resolve_with_alternatives
+
+		registry = MagicMock()
+		registry.batch_resolve.side_effect = lambda pairs, dt: {p: options[p[0]] for p in pairs}
+		with patch("mpd_customizations.costing.services.rm_insights.alternatives", return_value=alts):
+			return _resolve_with_alternatives(registry, ["RM"], "Indore", datetime(2026, 6, 30))[
+				("RM", "Indore")
+			]
+
+	def _opt(self, item, freshness="Current", valid_from=datetime(2026, 6, 1), rate=100.0):
+		from mpd_customizations.costing.services.rate_option import RateOption
+
+		return RateOption(
+			item=item,
+			city="Indore",
+			delivered_rate=rate,
+			rate_60d_equivalent=rate,
+			valid_from=valid_from,
+			rate_freshness=freshness,
+		)
+
+	def test_own_price_wins(self):
+		opt = self._resolve({"RM": ["ALT"]}, {"RM": self._opt("RM"), "ALT": self._opt("ALT", rate=50.0)})
+		self.assertEqual(opt.item, "RM")
+
+	def test_missing_takes_newest_alternative(self):
+		opt = self._resolve(
+			{"RM": ["A1", "A2"]},
+			{
+				"RM": self._opt("RM", "Missing"),
+				"A1": self._opt("A1", valid_from=datetime(2026, 3, 1)),
+				"A2": self._opt("A2", valid_from=datetime(2026, 6, 20)),
+			},
+		)
+		self.assertEqual(opt.item, "A2")
+
+	def test_still_missing_when_alternatives_have_no_price(self):
+		opt = self._resolve(
+			{"RM": ["A1"]}, {"RM": self._opt("RM", "Missing"), "A1": self._opt("A1", "Missing")}
+		)
+		self.assertEqual(opt.rate_freshness, "Missing")

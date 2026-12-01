@@ -11,3 +11,5 @@ drive_ui/node_modules
 mpd_customizations/public/boards
 mpd_customizations/www/boards.html
 boards_ui/node_modules
+mpd_customizations/public/dist
+costing_ui/node_modules

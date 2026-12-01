@@ -10,9 +10,6 @@ from mpd_customizations.costing.services.pricing_workflow import (
 	approve_pricing_calculation as _approve_pricing_calculation,
 )
 from mpd_customizations.costing.services.pricing_workflow import (
-	check_rate_conflict as _check_rate_conflict,
-)
-from mpd_customizations.costing.services.pricing_workflow import (
 	reject_pricing_calculation as _reject_pricing_calculation,
 )
 from mpd_customizations.costing.services.pricing_workflow import (
@@ -34,60 +31,9 @@ def _run_evaluate(pricing_calculation_name: str, trigger: str = "override"):
 
 
 @frappe.whitelist()
-def get_combinations(pricing_calculation_name: str):
-	frappe.has_permission("Pricing Calculation", "read", throw=True)
-	raw = frappe.db.get_value("Pricing Calculation", pricing_calculation_name, "costing_raw")
-	return frappe.parse_json(raw or "{}").get("combinations", [])
-
-
-@frappe.whitelist()
 def select_combination(pricing_calculation_name: str, bom: str):
 	frappe.has_permission("Pricing Calculation", "write", throw=True)
 	return _select_combination(pricing_calculation_name, bom)
-
-
-@frappe.whitelist()
-def apply_rate_override(
-	pricing_calculation_name: str,
-	item: str,
-	working_rate: float,
-	working_supplier_credit_days: int,
-	reason: str = "",
-):
-	frappe.has_permission("Pricing Calculation", "write", throw=True)
-
-	doc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
-	for rl in doc.rate_lines:
-		if rl.item == item:
-			rl.working_rate = float(working_rate)
-			rl.working_supplier_credit_days = int(working_supplier_credit_days)
-			rl.override_reason = reason
-			break
-
-	doc.save(ignore_permissions=True)
-	return {"saved": True}
-
-
-@frappe.whitelist()
-def apply_processing_override(
-	pricing_calculation_name: str,
-	working_charge_per_kg: float,
-	working_freight_per_unit: float,
-	working_includes_outward_freight: int,
-	reason: str = "",
-):
-	frappe.has_permission("Pricing Calculation", "write", throw=True)
-
-	doc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
-	if doc.processing_lines:
-		pl = doc.processing_lines[0]
-		pl.working_charge_per_kg = float(working_charge_per_kg)
-		pl.working_freight_per_unit = float(working_freight_per_unit)
-		pl.working_includes_outward_freight = int(working_includes_outward_freight)
-		pl.override_reason = reason
-
-	doc.save(ignore_permissions=True)
-	return {"saved": True}
 
 
 @frappe.whitelist()
@@ -107,8 +53,6 @@ def revert_rate_override(pricing_calculation_name: str, item: str):
 
 
 _PARAM_MAP = {
-	"production_days": "fetched_production_days",
-	"supplier_financing_rate_pct": "fetched_supplier_financing_rate_pct",
 	"customer_credit_rate_pct": "fetched_customer_credit_rate_pct",
 }
 
@@ -168,24 +112,6 @@ def revert_all_overrides(pricing_calculation_name: str):
 
 
 @frappe.whitelist()
-def check_rate_conflict(
-	item: str, supplier: str, city: str, valid_from: str, valid_to: str = None, exclude_name: str = None
-):
-	if not frappe.has_permission("Material Rate", "write"):
-		frappe.throw(_("Not permitted"), frappe.PermissionError)
-	return _check_rate_conflict(item, supplier, city, valid_from, valid_to, exclude_name)
-
-
-@frappe.whitelist()
-def auto_expire_rate(rate_name: str, new_valid_to: str):
-	if not frappe.has_permission("Material Rate", "write"):
-		frappe.throw(_("Not permitted"), frappe.PermissionError)
-
-	frappe.db.set_value("Material Rate", rate_name, "valid_to", new_valid_to)
-	return {"success": True}
-
-
-@frappe.whitelist()
 def approve_customer_product(name: str):
 	if not set(frappe.get_roles()) & {"Costing Approver", "System Manager"}:
 		frappe.throw(_("Only Costing Approvers can approve."), frappe.PermissionError)
@@ -200,10 +126,10 @@ def approve_pricing_calculation(pricing_calculation_name: str):
 
 
 @frappe.whitelist()
-def reject_pricing_calculation(pricing_calculation_name: str):
+def reject_pricing_calculation(pricing_calculation_name: str, reason: str = ""):
 	if not set(frappe.get_roles()) & {"Costing Approver", "System Manager"}:
 		frappe.throw(_("Only Costing Approvers can reject."), frappe.PermissionError)
-	return _reject_pricing_calculation(pricing_calculation_name)
+	return _reject_pricing_calculation(pricing_calculation_name, reason)
 
 
 @frappe.whitelist()

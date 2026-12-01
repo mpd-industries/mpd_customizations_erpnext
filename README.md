@@ -49,7 +49,7 @@ pre-commit install
 
 Pre-commit runs ruff (lint, import order, format) plus prettier and eslint on JavaScript. Ruff is configured in `pyproject.toml` (tabs, line length 110).
 
-Python dependencies (installed by bench from `pyproject.toml`): `litellm`, `scikit-learn`, `mcp`, `sarvamai`, `pypdf`.
+Python dependencies (installed by bench from `pyproject.toml`): `litellm`, `scikit-learn`, `sarvamai`, `pypdf`, `imageio-ffmpeg`. `litellm` and `pypdf` are left unpinned or floor-only: Frappe pins them (Frappe Flow needs its exact `litellm`), and a pin here would override Frappe's.
 
 ### Tests
 
@@ -63,6 +63,8 @@ python -m unittest \
   mpd_customizations.costing.tests.test_formulation_selector \
   mpd_customizations.costing.tests.test_manual_rate_source \
   mpd_customizations.costing.tests.test_rate_fetcher \
+  mpd_customizations.costing.tests.test_workbench \
+  mpd_customizations.costing.tests.test_purchase_rate_sources \
   mpd_customizations.xfloor_costing.tests.test_pl_engine \
   mpd_customizations.mpd_base.tests.test_dedup_hsn \
   mpd_customizations.drive.tests.test_permissions \
@@ -91,6 +93,7 @@ Rebuilds `custom_item_label` on Item. Without `--force`, rows that already match
 | `after_install` / `after_migrate` | `mpd_customizations.setup` |
 | Item `before_save` / `on_trash` | `mpd_base.item_ai.item_hooks` |
 | Address `on_update` | `costing.services.city_sync.on_address_update` |
+| Material Rate / Freight Rate `on_submit` | `costing.services.rate_arrival` (re-costs open calculations waiting for that rate) |
 | File class override | `mpd_base.files.file_override.CustomFile` |
 | Daily | `costing.services.rate_validity_monitor.run_rate_validity_check` |
 | Every 15 minutes | `meeting_notes.action_extraction.pipeline.reset_stuck_jobs` |
@@ -125,20 +128,61 @@ Shared platform for the other features.
 
 Ex-factory cost per kg for resin and coating products made by contract processors.
 
-A Costing User creates a Pricing Request (item, city, solids, quantity). That inserts a Pricing Calculation and evaluates it. A customer quote instead starts from an approved Customer Product and its formulations. `CostingEngine.evaluate` in `costing/services/costing_engine.py`:
+### Costing Workbench (`/app/costing`)
 
-1. Loads BOMs (or Customer Product formulations) and fetches material, packaging, freight, and processing rates. Manual overrides on the calculation are kept.
+The Costing sidebar (`costing/sidebar/costing`) opens with the Costing Workbench and RMC Price List; desk shows those two only to the roles allowed on them.
+
+Where costings are made and worked, by the people who decide the margin: the page and every `costing/api/workbench.py` call are limited to Costing Approver and System Manager. Everyone else uses the Pricing Request and Pricing Calculation forms. It is a Vue island (Frappe v16's way of running a Vue app inside a desk page, in a shadow root), built from `costing_ui/` and mounted on the Frappe UI page `costing/page/costing`. Routes:
+
+| Route | Screen |
+|---|---|
+| `/app/costing` | Search a product to cost; costings in progress and awaiting approval; rates waiting to be entered; raw-material price movers |
+| `/app/costing/new?cp=…` or `?item=…` | Everything known about the product (customer terms, formulations, every past costing and its price) and what to start from |
+| `/app/costing/<PC-…>` | The worksheet: formulation cards, price build-up against the costing it started from, raw materials with rate, quote, last paid, 12-month trend and stock, all other inputs, approval |
+| `/app/costing/rm`, `/app/costing/rm/<item>` | Every BOM raw material; one material's quoted vs paid trend, stock by warehouse, suppliers, purchases, where used |
+| `/app/costing/rmc` | The monthly RMC price list (below) |
+
+The island calls only `costing/api/workbench.py`. Each edit is one `update_worksheet` call that saves, re-costs and returns the whole worksheet. Raw-material context comes from `costing/services/rm_insights.py`: Material Rates and purchase invoice prices, both per stock UOM, plus `Bin` stock and BOM usage, batched for any number of items.
+
+Costing rates come from three sources (`costing/services/sources/`): submitted Material Rates, Purchase Orders and Purchase Invoices. **The most recent price wins**, whatever its source: a Material Rate from this week replaces last month's invoice, and a new invoice replaces an older quote. On the same day a quote beats an order and an order beats an invoice. Every price is per stock UOM at 60-day credit (an order's credit days come from its payment schedule, an invoice's from its due date). An order or invoice shows as Current for **Purchase Price Valid For (Days)** after its date (Costing Configuration, default 90), Expired after; it is used either way if it is the newest. A Material Rate's city is optional: one without a city holds in every city. A raw material with no price of its own is priced at the newest price among its **Item Alternatives** (both directions for a two-way alternative); the rate line names the alternative it used. Last-paid prices are also shown beside each rate and can be used in one click, which records an override with the invoice as the reason. A missing rate or freight can be added from the worksheet: a Rate Manager's entry is submitted at once; anyone else's is saved as a draft.
+
+The Pricing Request and Pricing Calculation forms remain; for Costing Approvers they have an **Open in Workbench** button and their list views start new costings in the workbench. Drafts can be deleted: deleting a request deletes its draft calculation, and deleting a calculation removes its pending rate requests and clears links to it. Approved (submitted) costings must be cancelled first.
+
+Build the island with the app (`bench build --app mpd_customizations` runs the root `package.json`), or on its own:
+
+```bash
+cd apps/mpd_customizations/costing_ui
+yarn install && yarn build   # yarn dev rebuilds on change
+```
+
+### Working a costing
+
+The processor (and with it the city) is optional when a costing is started. Without one, the costing takes the processor of the costing it starts from; if that has none either, it can be set on the worksheet at any time, which re-fetches processing and freight for it. Until then processing is not costed and Material Rates from any city count. A price typed in by hand for a raw material, package or freight with no rate counts as given.
+
+**Submit** finishes a costing: it needs a chosen formulation and a price for every raw material. It submits the calculation and its request (Costing Approver), so nothing can change after; the price goes to the Standard Costed price list. A submitted costing can be cancelled (both documents are voided) or copied into a new costing, and printed or downloaded with the **Costing Sheet** print format (the worksheet's PDF button).
+
+### Engine
+
+Creating a Pricing Request (product or approved Customer Product, processor, solids, quantity) inserts a Pricing Calculation and evaluates it. The calculation starts from a previous costing: the one the user picks in the workbench (`flags.copy_from`), else the last approved one for the product, unless the user starts fresh (`flags.start_fresh`). Reuse copies the chosen formulation, parameters, margin, charges, scrap rates, and overrides with their reasons; processing and freight only when the processor and city are the same.
+
+`CostingEngine.evaluate` in `costing/services/costing_engine.py`:
+
+1. Loads active, submitted BOMs (or the Customer Product's formulations) and fetches material, packaging, freight, and processing rates. Manual overrides on the calculation are kept.
 2. Builds one combination per BOM: raw-material cost, process loss, scrap credit, processing, additional charges, outward freight, packaging, and delivery.
-3. Adds margin, customer credit, and commission to reach a selling price per kg.
+3. Adds margin, customer credit, and commission to reach a selling price per kg. The calculation's own margin wins; without one it uses the Customer Product's.
 4. Stores the snapshot on `costing_raw` and sets the mode.
 
-`costing/api/costing.py` is the whitelisted surface the forms call (`evaluate`, select combination, overrides, approve, reject, `fetch_processing_charge`). Approval and rate-conflict rules live in `costing/services/pricing_workflow.py`. Approving a calculation submits it, marks the Pricing Request approved, and upserts an Item Price on the Standard Costed price list.
+Approval goes through one path, `costing/services/pricing_workflow.py`, whichever screen calls it: submitting for approval needs a selected formulation with no missing rate; approving submits the calculation and its request and upserts an Item Price on the Standard Costed price list; rejecting records a reason on both documents.
 
-Material Rate is one submitted quote per item, supplier, and city. Overlapping submitted rates for the same key are truncated on submit. Processing Charge resolves processor plus item first, then processor plus item group. Cities on Address are mirrored into the City master by `costing/services/city_sync.py`.
+Material Rate is one submitted quote per item, supplier, and city (or no city, for every city). Overlapping submitted rates for the same key are truncated on submit. Processing Charge resolves processor plus item first, then processor plus item group. Cities on Address are mirrored into the City master by `costing/services/city_sync.py`.
 
 Roles: Costing User, Costing Approver, Rate Manager, Costing Sales, R&D Manager, Dispatch Manager. Only Costing Approver or System Manager can approve or reject.
 
-A daily job checks rate validity (`rate_validity_monitor`).
+A daily job emails Rate Managers about submitted Material Rates expiring soon (`rate_validity_monitor`). The Item Rate History report charts what was paid against what was quoted for one item.
+
+### RMC price list
+
+On the 1st of each month `costing/services/rmc_price_list.py` prices every active BOM at the latest rates and saves an **RMC Price List** (`RMC-YYYY-MM`, one row per BOM, the product's default BOM flagged). Each raw material is priced at its most recent price, as in costing: the latest of its newest Material Rate, last Purchase Order and last Purchase Invoice, at 60-day credit; else the newest price of one of its Item Alternatives, else, for an intermediate, its own default BOM's RMC. RMC = raw materials × (1 + process loss); scrap credits are not deducted. Each row records how many rates came from each source, which raw materials had none, the change against last month, and a warning when a BOM's input weight is more than 5× its output (a formulation typed as percentages under a BOM quantity of 1). The default BOM's RMC is kept as an Item Price on the `RMC` price list, except for rows with a warning. See it at `/app/costing/rmc`, or export it with the **RMC Price List** report; **Re-price now** rebuilds the current month.
 
 ## Asset organizer
 

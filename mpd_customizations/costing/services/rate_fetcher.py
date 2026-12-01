@@ -2,7 +2,7 @@ from dataclasses import dataclass, field
 from typing import List
 
 import frappe
-from frappe.utils import now_datetime
+from frappe.utils import getdate, now_datetime
 
 from mpd_customizations.costing.services.rate_source_registry import get_default_registry
 
@@ -10,11 +10,11 @@ from mpd_customizations.costing.services.rate_source_registry import get_default
 @dataclass
 class FetchResult:
 	has_missing_rates: bool = False
-	missing_items: List[str] = field(default_factory=list)
+	missing_items: list[str] = field(default_factory=list)
 	has_expired_rates: bool = False
-	expired_items: List[str] = field(default_factory=list)
+	expired_items: list[str] = field(default_factory=list)
 	overrides_detected: bool = False
-	overrides_changed: List[str] = field(default_factory=list)
+	overrides_changed: list[str] = field(default_factory=list)
 
 
 class RateFetcher:
@@ -23,9 +23,8 @@ class RateFetcher:
 		result = FetchResult()
 		pricing_dt = now_datetime()
 
-		city = doc.city
-		if not city:
-			frappe.throw(frappe._("City is required on this document."))
+		# No city (no processor yet): rates from any city count.
+		city = doc.city or ""
 
 		if bom_list is not None:
 			# Customer product mode: BOMs provided directly
@@ -33,7 +32,7 @@ class RateFetcher:
 		else:
 			boms = frappe.get_all(
 				"BOM",
-				filters={"item": doc.item},
+				filters={"item": doc.item, "is_active": 1, "docstatus": 1},
 				fields=["name", "item", "quantity", "custom_formulation_id"],
 			)
 
@@ -62,7 +61,7 @@ class RateFetcher:
 		pairs = [(item_code, city) for item_code in unique_items]
 
 		registry = get_default_registry()
-		resolved = registry.batch_resolve(pairs, pricing_dt)
+		resolved = _resolve_with_alternatives(registry, unique_items, city, pricing_dt)
 
 		# Pass 1: update existing child rows in place
 		existing_rate_lines = {rl.item: rl for rl in (doc.rate_lines or [])}
@@ -91,6 +90,8 @@ class RateFetcher:
 			existing.fetched_supplier_credit_days = opt.supplier_credit_days
 			existing.rate_freshness = opt.rate_freshness
 			existing.supplier = opt.supplier
+			existing.alternative_item = opt.item if opt.item != item_code else None
+			existing.rate_source_type = opt.rate_source_type if opt.rate_source_ref else None
 			existing.rate_source_ref = opt.rate_source_ref
 			existing.city = city
 			existing.last_working_rate = opt.prev_rate
@@ -115,6 +116,8 @@ class RateFetcher:
 					"item": item_code,
 					"city": city,
 					"supplier": opt.supplier,
+					"alternative_item": opt.item if opt.item != item_code else None,
+					"rate_source_type": opt.rate_source_type if opt.rate_source_ref else None,
 					"rate_source_ref": opt.rate_source_ref,
 					"fetched_rate": eq_rate,
 					"fetched_supplier_credit_days": opt.supplier_credit_days,
@@ -206,6 +209,31 @@ class RateFetcher:
 				)
 
 		return result
+
+
+def _resolve_with_alternatives(registry, items, city, pricing_dt):
+	"""Rates for `items`; one with no price of its own uses the newest price among its Item Alternatives.
+
+	The option keeps the alternative's item code, so the rate line can say what it was priced on.
+	"""
+	from mpd_customizations.costing.services.rm_insights import alternatives
+
+	alts = alternatives(items)
+	extra = sorted({a for i in items for a in alts.get(i, [])} - set(items))
+	resolved = registry.batch_resolve([(i, city) for i in list(items) + extra], pricing_dt)
+	out = {}
+	for item in items:
+		opt = resolved.get((item, city))
+		if opt and opt.rate_freshness == "Missing":
+			found = [
+				resolved[(a, city)]
+				for a in alts.get(item, [])
+				if (a, city) in resolved and resolved[(a, city)].rate_freshness != "Missing"
+			]
+			if found:
+				opt = max(found, key=lambda o: (getdate(o.valid_from), -(o.rate_60d_equivalent or 0)))
+		out[(item, city)] = opt
+	return out
 
 
 def _get_processing_charge(processor: str, item: str, pricing_dt):

@@ -5,12 +5,10 @@
  "engine": "InnoDB",
  "field_order": [
   "engine_version",
-  "section_break_production",
-  "production_days",
   "section_break_rates",
   "supplier_financing_rate_pct",
-  "actual_cost_of_capital_pct",
   "credit_benefit_rate_pct",
+  "po_rate_validity_days",
   "customer_credit_rate_pct",
   "section_break_formulation",
   "auto_exclusion_threshold_pct",
@@ -28,17 +26,6 @@
    "default": "1.0.0"
   },
   {
-   "fieldname": "section_break_production",
-   "fieldtype": "Section Break",
-   "label": "Production"
-  },
-  {
-   "default": "30",
-   "fieldname": "production_days",
-   "fieldtype": "Int",
-   "label": "Production Days"
-  },
-  {
    "fieldname": "section_break_rates",
    "fieldtype": "Section Break",
    "label": "Interest Rates"
@@ -48,13 +35,6 @@
    "fieldname": "supplier_financing_rate_pct",
    "fieldtype": "Float",
    "label": "Supplier Financing Rate % pa"
-  },
-  {
-   "default": "9",
-   "fieldname": "actual_cost_of_capital_pct",
-   "fieldtype": "Float",
-   "label": "Actual Cost of Capital % pa",
-   "permlevel": 1
   },
   {
    "default": "8",
@@ -108,11 +88,18 @@
    "fieldname": "rate_expiry_warning_days",
    "fieldtype": "Int",
    "label": "Rate Expiry Warning Days"
+  },
+  {
+   "fieldname": "po_rate_validity_days",
+   "fieldtype": "Int",
+   "label": "Purchase Price Valid For (Days)",
+   "default": "90",
+   "description": "A Purchase Order or Purchase Invoice price shows as current for this many days after its date, then as expired. The most recent price is used either way."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2024-01-01 00:00:00.000000",
+ "modified": "2026-12-02 16:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Costing Configuration",

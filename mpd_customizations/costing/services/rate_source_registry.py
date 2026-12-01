@@ -1,10 +1,12 @@
 from datetime import datetime
 from typing import Dict, List, Tuple
 
+from frappe.utils import getdate
+
 from mpd_customizations.costing.services.rate_option import RateOption
 from mpd_customizations.costing.services.sources.base import BaseRateSource
 
-_FRESHNESS_ORDER = {"Current": 0, "Expired": 1, "Missing": 2}
+_SOURCE_ORDER = {"Material Rate": 0, "Purchase Order": 1, "Purchase Invoice": 2}
 
 
 class RateSourceRegistry:
@@ -25,6 +27,7 @@ class RateSourceRegistry:
 
 		result = {}
 		for pair, options in all_options.items():
+			options = [o for o in options if o.rate_freshness != "Missing"]
 			if not options:
 				from mpd_customizations.costing.services.rate_option import RateOption as RO
 
@@ -34,21 +37,28 @@ class RateSourceRegistry:
 					delivered_rate=0.0,
 					valid_from=pricing_dt,
 					rate_freshness="Missing",
-					confidence_score=0.0,
 				)
 				continue
 
-			options.sort(key=lambda o: (_FRESHNESS_ORDER.get(o.rate_freshness, 9), o.delivered_rate))
-			best = options[0]
-			if len(options) > 1:
-				best.second_best_supplier = options[1].supplier
-				best.second_best_rate = options[1].delivered_rate
-			result[pair] = best
+			# The most recent price wins, whatever its source: a new quote replaces last month's
+			# invoice, a new invoice replaces an old quote. Same day: quote, then order, then invoice.
+			options.sort(
+				key=lambda o: (
+					-getdate(o.valid_from).toordinal(),
+					_SOURCE_ORDER.get(o.rate_source_type, 9),
+					o.rate_60d_equivalent or o.delivered_rate,
+				)
+			)
+			result[pair] = options[0]
 
 		return result
 
 
 def get_default_registry() -> RateSourceRegistry:
 	from mpd_customizations.costing.services.sources.manual_rate_source import ManualRateSource
+	from mpd_customizations.costing.services.sources.purchase_rate_sources import (
+		PurchaseInvoiceRateSource,
+		PurchaseOrderRateSource,
+	)
 
-	return RateSourceRegistry([ManualRateSource()])
+	return RateSourceRegistry([ManualRateSource(), PurchaseOrderRateSource(), PurchaseInvoiceRateSource()])

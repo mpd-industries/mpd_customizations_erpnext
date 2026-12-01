@@ -1,5 +1,5 @@
 from collections import defaultdict
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
 import frappe
@@ -33,7 +33,7 @@ class ManualRateSource(BaseRateSource):
 
 		records = frappe.get_all(
 			"Material Rate",
-			filters={"item": ["in", items], "city": ["in", cities], "docstatus": 1},
+			filters={"item": ["in", items], "docstatus": 1},
 			fields=[
 				"name",
 				"item",
@@ -53,17 +53,14 @@ class ManualRateSource(BaseRateSource):
 
 		grouped: Dict[Tuple[str, str], list] = defaultdict(list)
 		for r in records:
-			grouped[(r["item"], r["city"])].append(r)
-
-		supplier_history_count: Dict[Tuple[str, str, str], int] = defaultdict(int)
-		for r in records:
-			supplier_history_count[(r["item"], r["city"], r.get("supplier") or "")] += 1
+			for city in cities:
+				# A rate without a city holds everywhere; a costing without a city takes any city's.
+				if not r["city"] or not city or r["city"] == city:
+					grouped[(r["item"], city)].append(r)
 
 		result = {}
 		for pair in pairs:
-			result[pair] = self._resolve_pair(
-				pair[0], pair[1], pricing_dt, grouped[pair], supplier_history_count
-			)
+			result[pair] = self._resolve_pair(pair[0], pair[1], pricing_dt, grouped[pair])
 		return result
 
 	def _resolve_pair(
@@ -72,7 +69,6 @@ class ManualRateSource(BaseRateSource):
 		city: str,
 		pricing_dt: datetime,
 		records: list,
-		supplier_history_count: Dict,
 	) -> List[RateOption]:
 		current = []
 		expired = []
@@ -98,7 +94,6 @@ class ManualRateSource(BaseRateSource):
 					delivered_rate=0.0,
 					valid_from=pricing_dt,
 					rate_freshness="Missing",
-					confidence_score=0.0,
 				)
 			]
 
@@ -121,11 +116,6 @@ class ManualRateSource(BaseRateSource):
 		all_sorted = current + expired
 		for idx, r in enumerate(all_sorted):
 			freshness = "Current" if r in current else "Expired"
-			score = self._confidence_score(r, pricing_dt, supplier_history_count)
-			second_best_supplier = all_sorted[1].get("supplier") if idx == 0 and len(all_sorted) > 1 else None
-			second_best_rate = (
-				all_sorted[1].get("delivered_rate", 0.0) if idx == 0 and len(all_sorted) > 1 else 0.0
-			)
 			options.append(
 				RateOption(
 					item=item,
@@ -139,9 +129,6 @@ class ManualRateSource(BaseRateSource):
 					valid_from=r["valid_from"],
 					valid_to=r.get("valid_to"),
 					rate_freshness=freshness,
-					confidence_score=score,
-					second_best_supplier=second_best_supplier,
-					second_best_rate=second_best_rate,
 					prev_rate=prev_rate if idx == 0 else 0.0,
 					market_rate_count=market_rate_count if idx == 0 else 0,
 					market_rate_avg=market_rate_avg if idx == 0 else 0.0,
@@ -149,19 +136,3 @@ class ManualRateSource(BaseRateSource):
 				)
 			)
 		return options
-
-	def _confidence_score(self, record, pricing_dt: datetime, supplier_history_count: Dict) -> float:
-		score = 50.0
-		if record.get("supplier_quotation_ref"):
-			score += 20
-		pricing_date = pricing_dt.date() if hasattr(pricing_dt, "date") else pricing_dt
-		threshold = pricing_date - timedelta(days=30)
-		vf = record.get("valid_from")
-		if vf and getdate(vf) >= threshold:
-			score += 20
-		key = (record.get("item", ""), record.get("city", ""), record.get("supplier") or "")
-		if supplier_history_count.get(key, 0) >= 3:
-			score += 10
-		if record.get("rate_type") == "All-In Delivered" and not record.get("ex_works_rate"):
-			score -= 30
-		return max(0.0, min(100.0, score))

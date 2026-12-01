@@ -140,6 +140,13 @@ function _render_pr_cost_summary(frm) {
 
 function _render_pr_actions(frm) {
 	const status = frm.doc.status || "Draft";
+	const pc = frm.doc.pricing_calculation;
+
+	if (pc && frappe.user.has_role(["Costing Approver", "System Manager"])) {
+		frm.add_custom_button(__("Open in Workbench"), () => {
+			frappe.set_route("costing", pc);
+		}).addClass("btn-primary");
+	}
 
 	// Submit button only when Ready to Quote and not yet submitted
 	if (status === "Ready to Quote" && !frm.doc.docstatus) {
@@ -148,10 +155,15 @@ function _render_pr_actions(frm) {
 		}, __("Actions"));
 	}
 
-	// MD approval buttons (post-submit)
-	if (status === "Pending Approval" && frm.doc.docstatus === 1 && frappe.user.has_role("Costing Approver")) {
+	// Approval goes through the same service as the workbench: it submits the
+	// calculation and updates the Standard Costed price list.
+	if (status === "Pending Approval" && pc && frappe.user.has_role("Costing Approver")) {
 		frm.add_custom_button(__("Approve"), () => {
-			frappe.db.set_value("Pricing Request", frm.doc.name, "status", "Approved").then(() => {
+			frappe.call({
+				method: "mpd_customizations.costing.api.costing.approve_pricing_calculation",
+				args: { pricing_calculation_name: pc },
+				freeze: true,
+			}).then(() => {
 				frappe.show_alert({ message: __("Approved"), indicator: "green" });
 				frm.reload_doc();
 			});
@@ -160,8 +172,12 @@ function _render_pr_actions(frm) {
 		frm.add_custom_button(__("Reject"), () => {
 			frappe.prompt(
 				{ fieldname: "reason", label: __("Rejection Reason"), fieldtype: "Small Text", reqd: 1 },
-				values => {
-					frappe.db.set_value("Pricing Request", frm.doc.name, "status", "Rejected").then(() => {
+				(values) => {
+					frappe.call({
+						method: "mpd_customizations.costing.api.costing.reject_pricing_calculation",
+						args: { pricing_calculation_name: pc, reason: values.reason },
+						freeze: true,
+					}).then(() => {
 						frappe.show_alert({ message: __("Rejected"), indicator: "red" });
 						frm.reload_doc();
 					});

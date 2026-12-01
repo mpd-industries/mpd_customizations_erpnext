@@ -1,0 +1,29 @@
+{
+ "content": null,
+ "creation": "2026-12-01 20:00:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "idx": 0,
+ "island": "mpd_customizations.costing",
+ "modified": "2026-12-02 10:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Costing",
+ "name": "costing",
+ "owner": "Administrator",
+ "page_name": "costing",
+ "roles": [
+  {
+   "role": "Costing Approver"
+  },
+  {
+   "role": "System Manager"
+  }
+ ],
+ "script": null,
+ "shared_page": 0,
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "Costing",
+ "type": "Frappe UI"
+}

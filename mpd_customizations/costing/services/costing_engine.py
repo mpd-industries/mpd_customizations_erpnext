@@ -23,7 +23,7 @@ class CostingEngine:
 		self._registry = registry
 		self._config = config or get_config()
 
-	def evaluate(self, pricing_calculation_name: str, trigger: str = "manual") -> Dict:
+	def evaluate(self, pricing_calculation_name: str, trigger: str = "manual") -> dict:
 		doc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
 
 		is_customer_quote = bool(doc.customer_product_ref)
@@ -53,6 +53,14 @@ class CostingEngine:
 			commissions = [
 				{"rate": r.rate or 0, "commission_type": r.commission_type} for r in (cp.commissions or [])
 			]
+		else:
+			credit_days = doc.credit_days or 0
+
+		# The calculation's own margin wins: product-only quotes have no Customer Product,
+		# and a costing may need a different margin from the product's default.
+		if doc.get("margin_type"):
+			margin_type = doc.margin_type
+			margin_rate = doc.margin_rate or 0.0
 
 		# Sync fetched credit rate to doc for override tracking
 		if doc.fetched_customer_credit_rate_pct != customer_credit_rate_pct:
@@ -111,7 +119,8 @@ class CostingEngine:
 				amount = compute_rm_line_amount(qty_per_kg, working_rate)
 				gross_rm_cost += amount
 
-				if freshness == "Missing":
+				# A rate typed in by hand counts as given, so a costing can be finished without a quote.
+				if freshness == "Missing" and not working_rate:
 					missing_items.append(bi["item_code"])
 				elif freshness == "Expired":
 					expired_items.append(bi["item_code"])
@@ -135,9 +144,6 @@ class CostingEngine:
 						"is_overridden": is_overridden,
 						"amount_per_kg": amount,
 						"is_scrap": 0,
-						"confidence_score": (
-							rl.confidence_score if rl and hasattr(rl, "confidence_score") else 50.0
-						),
 					}
 				)
 
@@ -164,7 +170,6 @@ class CostingEngine:
 						"working_rate": scrap_rate,
 						"amount_per_kg": scrap_amount,
 						"is_scrap": 1,
-						"confidence_score": 0.0,
 					}
 				)
 
@@ -201,9 +206,15 @@ class CostingEngine:
 			selling_price = total_cost_per_kg + credit_charge + commission + margin
 
 			# Combination status based on rate quality (never blocks calculation)
-			pkg_missing = any((pl.rate_freshness == "Missing") for pl in (doc.packaging_lines or []))
+			pkg_missing = any(
+				pl.rate_freshness == "Missing" and not pl.working_rate_per_unit
+				for pl in (doc.packaging_lines or [])
+			)
 			pkg_expired = any((pl.rate_freshness == "Expired") for pl in (doc.packaging_lines or []))
-			del_missing = any((dl.rate_freshness == "Missing") for dl in (doc.delivery_lines or []))
+			del_missing = any(
+				dl.rate_freshness == "Missing" and not dl.working_freight_per_kg
+				for dl in (doc.delivery_lines or [])
+			)
 			del_expired = any((dl.rate_freshness == "Expired") for dl in (doc.delivery_lines or []))
 
 			if missing_items or pkg_missing or del_missing:
@@ -260,8 +271,10 @@ class CostingEngine:
 			"engine_version": self._config.engine_version,
 			"switch_alert": selection.switch_alert or "",
 			"customer_credit_rate_pct": doc.customer_credit_rate_pct or 0,
-			"credit_days": doc.credit_days or 0,
+			"credit_days": credit_days,
 			"solids_content_pct": doc.solids_content_pct or 0,
+			"margin_type": margin_type,
+			"margin_rate": margin_rate,
 			"additional_charges": [
 				{
 					"description": c.description,
@@ -337,25 +350,13 @@ class CostingEngine:
 		else:
 			if not doc.item:
 				frappe.throw(frappe._("Product is required."))
-			if not doc.city:
-				frappe.throw(frappe._("City is required on the Pricing Calculation."))
-
-			bom_exists = frappe.db.exists("BOM", {"item": doc.item})
+			bom_exists = frappe.db.exists("BOM", {"item": doc.item, "is_active": 1, "docstatus": 1})
 			if not bom_exists:
 				frappe.throw(frappe._("No BOM found for item {0}.").format(doc.item))
 
-			if doc.processor:
-				processor_city = frappe.db.get_value("Processor", doc.processor, "city")
-				if processor_city and processor_city != doc.city:
-					frappe.throw(
-						frappe._(
-							"Processor {0} is configured for city {1}, but this calculation is for city {2}."
-						).format(doc.processor, processor_city, doc.city)
-					)
-
 			boms = frappe.get_all(
 				"BOM",
-				filters={"item": doc.item},
+				filters={"item": doc.item, "is_active": 1, "docstatus": 1},
 				fields=[
 					"name",
 					"item",
@@ -383,18 +384,18 @@ class CostingEngine:
 			fields=["parent", "item_code", "item_name", "stock_qty", "stock_uom"],
 		)
 
-		bom_items_map: Dict[str, list] = {}
+		bom_items_map: dict[str, list] = {}
 		for bi in all_bom_items:
 			bom_items_map.setdefault(bi["parent"], []).append(bi)
 
-		scrap_items_map: Dict[str, list] = {}
+		scrap_items_map: dict[str, list] = {}
 		for si in all_scrap_items:
 			scrap_items_map.setdefault(si["parent"], []).append(si)
 
 		all_item_codes = {bi["item_code"] for bi in all_bom_items} | {
 			si["item_code"] for si in all_scrap_items
 		}
-		item_label_map: Dict[str, str] = {}
+		item_label_map: dict[str, str] = {}
 		if all_item_codes:
 			for row in frappe.get_all(
 				"Item",
@@ -431,7 +432,7 @@ class CostingEngine:
 		return preferred_bom, prev_rm_costs
 
 
-def _get_customer_product_boms(customer_product_ref: str) -> List[Dict]:
+def _get_customer_product_boms(customer_product_ref: str) -> list[dict]:
 	cp_status = frappe.db.get_value("Customer Product", customer_product_ref, "status")
 	if cp_status != "Approved":
 		frappe.throw(
@@ -571,7 +572,7 @@ def _material_item_label(
 	item_code: str,
 	item_name: str,
 	rate_line=None,
-	item_label_map: Optional[Dict[str, str]] = None,
+	item_label_map: dict[str, str] | None = None,
 ) -> str:
 	if rate_line and getattr(rate_line, "custom_item_label", None):
 		return rate_line.custom_item_label
@@ -580,7 +581,7 @@ def _material_item_label(
 	return item_name or item_code
 
 
-def find_selected_combo(combinations: list, selected_bom: Optional[str] = None):
+def find_selected_combo(combinations: list, selected_bom: str | None = None):
 	for combo in combinations:
 		if combo.get("is_selected"):
 			return combo
@@ -589,12 +590,6 @@ def find_selected_combo(combinations: list, selected_bom: Optional[str] = None):
 			if combo.get("bom") == selected_bom:
 				return combo
 	return None
-
-
-def _compute_mode(selected_combination) -> str:
-	if selected_combination:
-		return "Ready to Quote"
-	return "Ready for Working"
 
 
 def _sync_to_pricing_request(doc, mode: str, confirmed_selling_price=None):
@@ -641,18 +636,14 @@ def _update_pending_rate_items(doc, fetch_result, mode: str):
 	for item_code in items_to_request:
 		existing = frappe.db.exists(
 			"Material Rate",
-			{
-				"item": item_code,
-				"city": city,
-				"docstatus": 0,
-			},
+			{"item": item_code, "city": city or ["is", "not set"], "docstatus": 0},
 		)
-		if not existing and city:
+		if not existing:
 			frappe.get_doc(
 				{
 					"doctype": "Material Rate",
 					"item": item_code,
-					"city": city,
+					"city": city or None,
 					"pricing_calculation": doc.name,
 					"pricing_request": doc.pricing_request or "",
 					"product": product,

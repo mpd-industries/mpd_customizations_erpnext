@@ -6,8 +6,7 @@
  "field_order": [
   "description",
   "commission_type",
-  "rate",
-  "amount_per_kg"
+  "rate"
  ],
  "fields": [
   {
@@ -33,19 +32,11 @@
    "in_list_view": 1,
    "label": "Rate",
    "reqd": 1
-  },
-  {
-   "columns": 2,
-   "fieldname": "amount_per_kg",
-   "fieldtype": "Currency",
-   "in_list_view": 1,
-   "label": "Amount per kg",
-   "read_only": 1
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-05-14 13:14:20.345731",
+ "modified": "2026-12-02 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Customer Product Commission",

@@ -20,14 +20,12 @@
   "processor",
   "processor_name",
   "section_break_parameters",
-  "production_days",
-  "fetched_production_days",
   "credit_days",
   "col_break_params",
-  "supplier_financing_rate_pct",
-  "fetched_supplier_financing_rate_pct",
   "customer_credit_rate_pct",
   "fetched_customer_credit_rate_pct",
+  "margin_type",
+  "margin_rate",
   "section_break_processing",
   "processing_lines",
   "section_break_rates",
@@ -51,9 +49,9 @@
   "last_evaluated_on",
   "engine_version_used",
   "formulation_switch_alert",
+  "rejection_reason",
   "section_break_panels",
   "combinations_html",
-  "cost_breakdown_html",
   "amended_from"
  ],
  "fields": [
@@ -147,7 +145,9 @@
    "label": "City",
    "options": "City",
    "read_only": 1,
-   "search_index": 1
+   "search_index": 1,
+   "fetch_from": "processor.city",
+   "description": "The processor's city. Empty until a processor is set: rates from any city are used."
   },
   {
    "fieldname": "col_break_header",
@@ -178,18 +178,6 @@
    "label": "Parameters"
   },
   {
-   "fieldname": "production_days",
-   "fieldtype": "Int",
-   "label": "Production Days",
-   "reqd": 1
-  },
-  {
-   "fieldname": "fetched_production_days",
-   "fieldtype": "Int",
-   "hidden": 1,
-   "label": "Fetched Production Days"
-  },
-  {
    "depends_on": "eval:doc.customer_product_ref",
    "fieldname": "credit_days",
    "fieldtype": "Int",
@@ -198,18 +186,6 @@
   {
    "fieldname": "col_break_params",
    "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "supplier_financing_rate_pct",
-   "fieldtype": "Float",
-   "label": "Supplier Financing Rate % pa",
-   "reqd": 1
-  },
-  {
-   "fieldname": "fetched_supplier_financing_rate_pct",
-   "fieldtype": "Float",
-   "hidden": 1,
-   "label": "Fetched Supplier Financing Rate"
   },
   {
    "depends_on": "eval:doc.customer_product_ref",
@@ -373,11 +349,6 @@
    "label": "Formulation Comparison"
   },
   {
-   "fieldname": "cost_breakdown_html",
-   "fieldtype": "HTML",
-   "label": "Cost Breakdown"
-  },
-  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -392,11 +363,30 @@
    "fieldtype": "JSON",
    "hidden": 1,
    "label": "Costing Raw"
+  },
+  {
+   "fieldname": "margin_type",
+   "fieldtype": "Select",
+   "label": "Margin Type",
+   "options": "\n% of Ex-Factory Cost\n% of Sale Price\nPer kg of Output\nPer kg of Solids",
+   "description": "Defaults from the Customer Product. Set it here for product-only quotes."
+  },
+  {
+   "fieldname": "margin_rate",
+   "fieldtype": "Float",
+   "label": "Margin Rate"
+  },
+  {
+   "fieldname": "rejection_reason",
+   "fieldtype": "Small Text",
+   "label": "Rejection Reason",
+   "read_only": 1,
+   "depends_on": "eval:doc.mode=='Rejected'"
   }
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-05-19 10:20:06.134383",
+ "modified": "2026-12-02 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Pricing Calculation",
@@ -427,7 +417,9 @@
    "role": "Costing Approver",
    "share": 1,
    "submit": 1,
-   "write": 1
+   "write": 1,
+   "delete": 1,
+   "cancel": 1
   },
   {
    "email": 1,
@@ -436,7 +428,20 @@
    "report": 1,
    "role": "Costing Sales",
    "select": 1,
-   "share": 1
+   "share": 1,
+   "read": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1,
+   "role": "Costing User",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
   }
  ],
  "row_format": "Dynamic",

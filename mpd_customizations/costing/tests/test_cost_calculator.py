@@ -2,11 +2,12 @@ import unittest
 
 from mpd_customizations.costing.services.cost_calculator import (
 	compute_additional_charge_amount,
-	compute_financing_cost_for_line,
-	compute_internal_earnings,
+	compute_credit_charge,
+	compute_equalized_rate,
+	compute_margin,
 	compute_processing_cost,
 	compute_rm_line_amount,
-	compute_total_cost,
+	compute_total_commission,
 )
 
 
@@ -21,45 +22,13 @@ class TestComputeRmLineAmount(unittest.TestCase):
 		self.assertEqual(compute_rm_line_amount(0.5, 0.0), 0.0)
 
 
-class TestComputeFinancingCost(unittest.TestCase):
-	def test_supplier_credit_exceeds_production(self):
-		# 45d credit, 30d production → 0 financed days
-		result = compute_financing_cost_for_line(100.0, 30, 45, 12.0)
-		self.assertEqual(result, 0.0)
-
-	def test_partial_credit(self):
-		# 30d production, 15d credit → 15d financed
-		result = compute_financing_cost_for_line(100.0, 30, 15, 12.0)
-		expected = 100.0 * (15 / 365) * (12.0 / 100)
-		self.assertAlmostEqual(result, expected, places=6)
-
-	def test_zero_credit(self):
-		# 30d production, 0d credit → 30d financed
-		result = compute_financing_cost_for_line(100.0, 30, 0, 12.0)
-		expected = 100.0 * (30 / 365) * (12.0 / 100)
-		self.assertAlmostEqual(result, expected, places=6)
-
-	def test_equal_credit_and_production(self):
-		result = compute_financing_cost_for_line(100.0, 30, 30, 12.0)
-		self.assertEqual(result, 0.0)
-
-	def test_never_negative(self):
-		result = compute_financing_cost_for_line(100.0, 10, 60, 12.0)
-		self.assertGreaterEqual(result, 0.0)
-
-
 class TestComputeProcessingCost(unittest.TestCase):
 	def test_standard(self):
 		# 70% solids, ₹18/kg charge → 0.7 × 18 = 12.6
 		self.assertAlmostEqual(compute_processing_cost(70.0, 18.0), 12.6)
 
-	def test_one_percent(self):
-		result = compute_processing_cost(1.0, 100.0)
-		self.assertAlmostEqual(result, 1.0)
-
-	def test_ninety_nine_percent(self):
-		result = compute_processing_cost(99.0, 100.0)
-		self.assertAlmostEqual(result, 99.0)
+	def test_ninety_nine_percent_counts_as_hundred(self):
+		self.assertAlmostEqual(compute_processing_cost(99.0, 100.0), 100.0)
 
 
 class TestComputeAdditionalCharge(unittest.TestCase):
@@ -67,42 +36,59 @@ class TestComputeAdditionalCharge(unittest.TestCase):
 		self.assertEqual(compute_additional_charge_amount(5.0, "Per kg of Output", 70.0), 5.0)
 
 	def test_per_kg_solids(self):
-		result = compute_additional_charge_amount(10.0, "Per kg of Solids", 70.0)
-		self.assertAlmostEqual(result, 7.0)
+		self.assertAlmostEqual(compute_additional_charge_amount(10.0, "Per kg of Solids", 70.0), 7.0)
 
 	def test_invalid_basis(self):
 		with self.assertRaises(ValueError):
 			compute_additional_charge_amount(5.0, "Unknown Basis", 70.0)
 
 
-class TestComputeTotalCost(unittest.TestCase):
-	def test_sum(self):
-		result = compute_total_cost(85.77, 0.14, 12.60, 15.0, 3.50)
-		self.assertAlmostEqual(result, 117.01)
+class TestEqualizedRate(unittest.TestCase):
+	def test_short_credit_costs_more(self):
+		# 0d credit → 60 days financed at 12%
+		self.assertAlmostEqual(compute_equalized_rate(100.0, 0, 12.0), 100 + 100 * 60 / 365 * 0.12)
+
+	def test_long_credit_costs_less(self):
+		# 90d credit → 30 days of benefit at 8%
+		self.assertAlmostEqual(compute_equalized_rate(100.0, 90, 12.0), 100 - 100 * 30 / 365 * 0.08)
+
+	def test_baseline_unchanged(self):
+		self.assertAlmostEqual(compute_equalized_rate(100.0, 60, 12.0), 100.0)
 
 
-class TestComputeInternalEarnings(unittest.TestCase):
-	def test_positive_spread(self):
-		lines = [
-			{"item": "A", "item_name": "Item A", "amount_per_kg": 100.0, "net_financed_days": 30},
+class TestComputeMargin(unittest.TestCase):
+	def test_percent_of_ex_factory_cost(self):
+		# The option Customer Product offers: markup on cost.
+		self.assertAlmostEqual(compute_margin(200.0, "% of Ex-Factory Cost", 10, 50), 20.0)
+
+	def test_percent_of_sale_price(self):
+		# 10% of the final price → cost × 10/90
+		self.assertAlmostEqual(compute_margin(90.0, "% of Sale Price", 10, 50), 10.0)
+
+	def test_per_kg_output(self):
+		self.assertEqual(compute_margin(90.0, "Per kg of Output", 7, 50), 7)
+
+	def test_per_kg_solids(self):
+		self.assertAlmostEqual(compute_margin(90.0, "Per kg of Solids", 10, 40), 4.0)
+
+	def test_no_margin_type(self):
+		self.assertEqual(compute_margin(90.0, "", 10, 50), 0.0)
+
+	def test_sale_price_rate_must_be_below_100(self):
+		with self.assertRaises(ValueError):
+			compute_margin(90.0, "% of Sale Price", 100, 50)
+
+
+class TestCreditAndCommission(unittest.TestCase):
+	def test_first_30_days_free(self):
+		self.assertEqual(compute_credit_charge(100.0, 30, 16.0), 0.0)
+
+	def test_credit_beyond_free_days(self):
+		self.assertAlmostEqual(compute_credit_charge(100.0, 60, 16.0), 100 * 30 / 365 * 0.16)
+
+	def test_commission_mix(self):
+		commissions = [
+			{"rate": 10, "commission_type": "% of Sale Price"},
+			{"rate": 2, "commission_type": "Per kg of Output"},
 		]
-		result = compute_internal_earnings(lines, 9.0, 12.0)
-		self.assertGreater(result["rm_spread_per_kg"], 0)
-		self.assertEqual(result["spread_pct"], 3.0)
-
-	def test_zero_spread_equal_rates(self):
-		lines = [
-			{"item": "A", "item_name": "Item A", "amount_per_kg": 100.0, "net_financed_days": 30},
-		]
-		result = compute_internal_earnings(lines, 12.0, 12.0)
-		self.assertEqual(result["rm_spread_per_kg"], 0.0)
-		self.assertEqual(result["spread_pct"], 0.0)
-
-	def test_spread_never_negative(self):
-		# actual cost HIGHER than financing rate → spread clamped to 0
-		lines = [
-			{"item": "A", "item_name": "Item A", "amount_per_kg": 100.0, "net_financed_days": 30},
-		]
-		result = compute_internal_earnings(lines, 15.0, 12.0)
-		self.assertEqual(result["rm_spread_per_kg"], 0.0)
-		self.assertEqual(result["spread_pct"], 0.0)
+		self.assertAlmostEqual(compute_total_commission(commissions, 90.0, 50), 12.0)
