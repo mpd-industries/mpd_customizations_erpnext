@@ -11,8 +11,6 @@ def _make_doc(item="PAINT-001", processor="PROC-001"):
 	doc.processor = processor
 	doc.city = "Indore"
 	doc.scrap_lines = []
-	doc.production_days = 30
-	doc.supplier_financing_rate_pct = 12.0
 	doc.rate_lines = []
 	doc.processing_lines = []
 

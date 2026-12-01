@@ -18,6 +18,13 @@ from mpd_customizations.costing.services.rate_source_registry import get_default
 PC = "Pricing Calculation"
 PR = "Pricing Request"
 APPROVER_ROLES = {"Costing Approver", "System Manager"}
+# Who may use the workbench: the people who decide the margin.
+WORKBENCH_ROLES = APPROVER_ROLES
+
+
+def _check_workbench_access():
+	if not set(frappe.get_roles()) & WORKBENCH_ROLES:
+		frappe.throw(_("The Costing Workbench is for Costing Approvers."), frappe.PermissionError)
 
 
 # ── Home ─────────────────────────────────────────────────────────────────────
@@ -25,6 +32,7 @@ APPROVER_ROLES = {"Costing Approver", "System Manager"}
 
 @frappe.whitelist()
 def get_home():
+	_check_workbench_access()
 	frappe.has_permission(PC, "read", throw=True)
 	fields = [
 		"name",
@@ -102,6 +110,7 @@ def _mover_row(v):
 
 @frappe.whitelist()
 def search_products(txt: str = ""):
+	_check_workbench_access()
 	frappe.has_permission(PR, "create", throw=True)
 	like = f"%{txt}%"
 	out = []
@@ -161,6 +170,7 @@ def search_products(txt: str = ""):
 
 @frappe.whitelist()
 def get_new_context(customer_product: str | None = None, item: str | None = None):
+	_check_workbench_access()
 	frappe.has_permission(PR, "create", throw=True)
 	if not customer_product and not item:
 		frappe.throw(_("Pick a customer product or a product."))
@@ -298,6 +308,7 @@ def _formulations(bom_names):
 @frappe.whitelist(methods=["POST"])
 def create_costing(data, copy_from: str | None = None, start_fresh: int = 0):
 	"""Creates the Pricing Request (which creates and evaluates its calculation)."""
+	_check_workbench_access()
 	data = frappe.parse_json(data)
 	pr = frappe.get_doc(
 		{
@@ -326,6 +337,7 @@ def create_costing(data, copy_from: str | None = None, start_fresh: int = 0):
 
 @frappe.whitelist()
 def get_worksheet(name: str):
+	_check_workbench_access()
 	doc = frappe.get_doc(PC, name)
 	doc.check_permission("read")
 	return _worksheet(doc)
@@ -333,6 +345,7 @@ def get_worksheet(name: str):
 
 @frappe.whitelist(methods=["POST"])
 def recalculate(name: str):
+	_check_workbench_access()
 	doc = frappe.get_doc(PC, name)
 	_check_editable(doc)
 	_evaluate(name)
@@ -342,6 +355,7 @@ def recalculate(name: str):
 @frappe.whitelist(methods=["POST"])
 def update_worksheet(name: str, changes):
 	"""Applies the user's edits, saves once, re-costs, and returns the new worksheet."""
+	_check_workbench_access()
 	changes = frappe.parse_json(changes) or {}
 	doc = frappe.get_doc(PC, name)
 	_check_editable(doc)
@@ -388,6 +402,7 @@ def update_worksheet(name: str, changes):
 
 @frappe.whitelist(methods=["POST"])
 def select_formulation(name: str, bom: str):
+	_check_workbench_access()
 	from mpd_customizations.costing.services.pricing_workflow import select_combination
 
 	doc = frappe.get_doc(PC, name)
@@ -398,6 +413,7 @@ def select_formulation(name: str, bom: str):
 
 @frappe.whitelist(methods=["POST"])
 def submit_for_approval(name: str):
+	_check_workbench_access()
 	from mpd_customizations.costing.services.pricing_workflow import submit_for_approval as _submit
 
 	doc = frappe.get_doc(PC, name)
@@ -408,6 +424,7 @@ def submit_for_approval(name: str):
 
 @frappe.whitelist(methods=["POST"])
 def approve(name: str):
+	_check_workbench_access()
 	from mpd_customizations.costing.services.pricing_workflow import approve_pricing_calculation
 
 	_check_approver()
@@ -417,6 +434,7 @@ def approve(name: str):
 
 @frappe.whitelist(methods=["POST"])
 def reject(name: str, reason: str):
+	_check_workbench_access()
 	from mpd_customizations.costing.services.pricing_workflow import reject_pricing_calculation
 
 	_check_approver()
@@ -925,6 +943,7 @@ def _attach_labels(rows):
 
 @frappe.whitelist()
 def get_rm_list():
+	_check_workbench_access()
 	frappe.has_permission(PC, "read", throw=True)
 	items = rm_insights.bom_raw_materials()
 	summary = rm_insights.rm_summary(items)
@@ -948,6 +967,7 @@ def get_rm_list():
 
 @frappe.whitelist()
 def get_rm_detail(item: str, city: str | None = None, from_date: str | None = None):
+	_check_workbench_access()
 	frappe.has_permission(PC, "read", throw=True)
 	return rm_insights.rm_detail(item, city=city or None, from_date=from_date or None)
 
@@ -955,6 +975,7 @@ def get_rm_detail(item: str, city: str | None = None, from_date: str | None = No
 @frappe.whitelist(methods=["POST"])
 def add_material_rate(data, submit: int = 0):
 	"""Records a supplier rate from the workbench. Fills the costing's pending request if there is one."""
+	_check_workbench_access()
 	data = frappe.parse_json(data)
 	item, city = data.get("item"), data.get("city")
 	if not item or not city:
@@ -989,6 +1010,7 @@ def add_material_rate(data, submit: int = 0):
 @frappe.whitelist(methods=["POST"])
 def add_freight_rate(name: str, row: str, data, submit: int = 0):
 	"""Records the freight for one delivery line of costing `name`, filling its pending request."""
+	_check_workbench_access()
 	data = frappe.parse_json(data)
 	doc = frappe.get_doc(PC, name)
 	doc.check_permission("read")
@@ -1025,3 +1047,44 @@ def add_freight_rate(name: str, row: str, data, submit: int = 0):
 	if cint(submit):
 		fr.submit()
 	return {"name": fr.name, "docstatus": fr.docstatus}
+
+
+# ── RMC price list ───────────────────────────────────────────────────────────
+
+
+@frappe.whitelist()
+def get_rmc(name: str | None = None):
+	"""One month's RMC price list, with the months there are to choose from."""
+	_check_workbench_access()
+	frappe.has_permission("RMC Price List", "read", throw=True)
+	months = frappe.get_all("RMC Price List", fields=["name", "month"], order_by="month desc")
+	if not months:
+		return {"months": [], "list": None}
+	doc = frappe.get_doc("RMC Price List", name or months[0].name)
+	rows = []
+	for r in doc.items:
+		row = r.as_dict(no_default_fields=True)
+		row["breakdown"] = frappe.parse_json(r.breakdown or "[]")
+		rows.append(row)
+	return {
+		"months": [{"name": m.name, "month": str(m.month)} for m in months],
+		"list": {
+			"name": doc.name,
+			"month": str(doc.month),
+			"generated_on": str(doc.generated_on) if doc.generated_on else None,
+			"products": doc.products,
+			"complete": doc.complete,
+			"notes": doc.notes,
+			"rows": rows,
+		},
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def generate_rmc():
+	"""Re-prices this month's list at today's rates."""
+	_check_workbench_access()
+	frappe.has_permission("RMC Price List", "create", throw=True)
+	from mpd_customizations.costing.services.rmc_price_list import build
+
+	return get_rmc(build())

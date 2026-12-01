@@ -20,12 +20,8 @@
   "processor",
   "processor_name",
   "section_break_parameters",
-  "production_days",
-  "fetched_production_days",
   "credit_days",
   "col_break_params",
-  "supplier_financing_rate_pct",
-  "fetched_supplier_financing_rate_pct",
   "customer_credit_rate_pct",
   "fetched_customer_credit_rate_pct",
   "margin_type",
@@ -56,7 +52,6 @@
   "rejection_reason",
   "section_break_panels",
   "combinations_html",
-  "cost_breakdown_html",
   "amended_from"
  ],
  "fields": [
@@ -181,18 +176,6 @@
    "label": "Parameters"
   },
   {
-   "fieldname": "production_days",
-   "fieldtype": "Int",
-   "label": "Production Days",
-   "reqd": 1
-  },
-  {
-   "fieldname": "fetched_production_days",
-   "fieldtype": "Int",
-   "hidden": 1,
-   "label": "Fetched Production Days"
-  },
-  {
    "depends_on": "eval:doc.customer_product_ref",
    "fieldname": "credit_days",
    "fieldtype": "Int",
@@ -201,18 +184,6 @@
   {
    "fieldname": "col_break_params",
    "fieldtype": "Column Break"
-  },
-  {
-   "fieldname": "supplier_financing_rate_pct",
-   "fieldtype": "Float",
-   "label": "Supplier Financing Rate % pa",
-   "reqd": 1
-  },
-  {
-   "fieldname": "fetched_supplier_financing_rate_pct",
-   "fieldtype": "Float",
-   "hidden": 1,
-   "label": "Fetched Supplier Financing Rate"
   },
   {
    "depends_on": "eval:doc.customer_product_ref",
@@ -376,11 +347,6 @@
    "label": "Formulation Comparison"
   },
   {
-   "fieldname": "cost_breakdown_html",
-   "fieldtype": "HTML",
-   "label": "Cost Breakdown"
-  },
-  {
    "fieldname": "amended_from",
    "fieldtype": "Link",
    "label": "Amended From",
@@ -418,7 +384,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 19:12:29.450707",
+ "modified": "2026-12-02 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Pricing Calculation",
@@ -449,7 +415,8 @@
    "role": "Costing Approver",
    "share": 1,
    "submit": 1,
-   "write": 1
+   "write": 1,
+   "delete": 1
   },
   {
    "email": 1,
@@ -470,7 +437,8 @@
    "role": "Costing User",
    "read": 1,
    "write": 1,
-   "create": 1
+   "create": 1,
+   "delete": 1
   }
  ],
  "row_format": "Dynamic",

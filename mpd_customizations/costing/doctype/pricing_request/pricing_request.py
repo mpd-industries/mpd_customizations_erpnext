@@ -55,6 +55,21 @@ class PricingRequest(Document):
 			)
 		self.status = "Pending Approval"
 
+	def on_trash(self):
+		"""Deleting a draft request deletes its draft costing with it."""
+		calc = self.pricing_calculation or frappe.db.get_value(
+			"Pricing Calculation", {"pricing_request": self.name}, "name"
+		)
+		if calc and frappe.db.exists("Pricing Calculation", calc):
+			if frappe.db.get_value("Pricing Calculation", calc, "docstatus") == 1:
+				frappe.throw(
+					_("Costing {0} is approved. Cancel it before deleting this request.").format(calc)
+				)
+			frappe.delete_doc("Pricing Calculation", calc, ignore_permissions=True)
+		for doctype in ("Material Rate", "Freight Rate"):
+			frappe.db.delete(doctype, {"pricing_request": self.name, "docstatus": 0})
+			frappe.db.set_value(doctype, {"pricing_request": self.name}, "pricing_request", None)
+
 	def on_cancel(self):
 		frappe.db.set_value("Pricing Request", self.name, "status", "Draft")
 
@@ -77,8 +92,6 @@ def _create_calculation(pr):
 	picked); `pr.flags.start_fresh` skips reuse. Without either, the last approved costing for the
 	same product is reused, as before.
 	"""
-	config = frappe.get_single("Costing Configuration")
-
 	pc_data = {
 		"doctype": "Pricing Calculation",
 		"pricing_request": pr.name,
@@ -89,10 +102,6 @@ def _create_calculation(pr):
 		else "",
 		"solids_content_pct": pr.solids_content_pct or 0,
 		"mode": "Draft",
-		"production_days": config.production_days or 30,
-		"fetched_production_days": config.production_days or 30,
-		"supplier_financing_rate_pct": config.supplier_financing_rate_pct or 12.0,
-		"fetched_supplier_financing_rate_pct": config.supplier_financing_rate_pct or 12.0,
 	}
 
 	if pr.customer_product:
@@ -202,8 +211,6 @@ _RATE_LINE_FIELDS = (
 )
 _COPY_FIELDS = (
 	"preferred_bom",
-	"production_days",
-	"supplier_financing_rate_pct",
 	"customer_credit_rate_pct",
 	"margin_type",
 	"margin_rate",
@@ -217,8 +224,6 @@ def copy_previous_costing(pc, prev_name):
 	for field in _COPY_FIELDS:
 		if prev.get(field):
 			pc.set(field, prev.get(field))
-	pc.fetched_production_days = pc.production_days
-	pc.fetched_supplier_financing_rate_pct = pc.supplier_financing_rate_pct
 	if not pc.customer_product_ref:
 		pc.credit_days = prev.credit_days or 0
 	if prev.selected_combination:
@@ -261,17 +266,3 @@ def _get_previous_approved(product, customer_product, processor):
 		limit=1,
 	)
 	return results[0] if results else None
-
-
-def _notify_costing_team(pr, calc_name):
-	costing_users = frappe.get_all(
-		"Has Role",
-		filters={"role": "Costing User", "parenttype": "User"},
-		fields=["parent"],
-	)
-	for u in costing_users:
-		frappe.publish_realtime(
-			"eval_js",
-			f"frappe.show_alert({{message: 'New Pricing Request {pr.name} — {pr.product_name or pr.product} @ {pr.processor} [Priority: {pr.priority}]', indicator: 'blue'}})",
-			user=u.parent,
-		)

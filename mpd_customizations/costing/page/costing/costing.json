@@ -5,7 +5,7 @@
  "doctype": "Page",
  "idx": 0,
  "island": "mpd_customizations.costing",
- "modified": "2026-12-01 20:00:00.000000",
+ "modified": "2026-12-02 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "costing",
@@ -13,16 +13,7 @@
  "page_name": "costing",
  "roles": [
   {
-   "role": "Costing User"
-  },
-  {
    "role": "Costing Approver"
-  },
-  {
-   "role": "Costing Sales"
-  },
-  {
-   "role": "Rate Manager"
   },
   {
    "role": "System Manager"

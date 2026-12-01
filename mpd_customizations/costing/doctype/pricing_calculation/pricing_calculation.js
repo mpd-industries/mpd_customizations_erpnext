@@ -3,7 +3,6 @@
 
 const API = "mpd_customizations.costing.api.costing";
 
-let _config_production_days = null;
 let _pending_fetch_result = null;
 const _auto_evaluated = new Set();
 let _eval_timer = null;
@@ -105,14 +104,8 @@ function _mutate_then_evaluate(frm, method, args, on_before_evaluate) {
 // ─── Initialisation ─────────────────────────────────────────────────────────
 
 frappe.ui.form.on("Pricing Calculation", {
-	onload(_frm) {
-		frappe.db.get_doc("Costing Configuration", "Costing Configuration").then(cfg => {
-			_config_production_days = cfg.production_days;
-		});
-	},
-
 	refresh(frm) {
-		if (!frm.is_new()) {
+		if (!frm.is_new() && frappe.user.has_role(["Costing Approver", "System Manager"])) {
 			frm.add_custom_button(__("Open in Workbench"), () => {
 				frappe.set_route("costing", frm.doc.name);
 			}).addClass("btn-primary");
@@ -120,7 +113,6 @@ frappe.ui.form.on("Pricing Calculation", {
 		_set_customer_product_ref_query(frm);
 		_render_request_breadcrumb(frm);
 		_render_action_bar(frm);
-		_apply_amber_indicators(frm);
 
 		if (frm.doc.confirmed_selling_price_per_kg) {
 			frm.dashboard.add_comment(
@@ -184,15 +176,6 @@ frappe.ui.form.on("Pricing Calculation", {
 	},
 
 	solids_content_pct(frm) {
-		_schedule_save_and_evaluate(frm);
-	},
-
-	production_days(frm) {
-		_apply_amber_indicators(frm);
-		_schedule_save_and_evaluate(frm);
-	},
-
-	supplier_financing_rate_pct(frm) {
 		_schedule_save_and_evaluate(frm);
 	},
 
@@ -363,8 +346,6 @@ function _get_processing_overrides(frm) {
 
 function _get_param_overrides(frm) {
 	const params = [
-		{ label: __("Production Days"),           field: "production_days",             fetched_field: "fetched_production_days",             unit: "days" },
-		{ label: __("Supplier Financing Rate %"),  field: "supplier_financing_rate_pct", fetched_field: "fetched_supplier_financing_rate_pct", unit: "%"    },
 		{ label: __("Customer Credit Rate %"),     field: "customer_credit_rate_pct",    fetched_field: "fetched_customer_credit_rate_pct",    unit: "%"    },
 	];
 	return params.filter(p => {
@@ -937,11 +918,3 @@ function _show_rate_summary(frm, fetch_result) {
 	}
 }
 
-// ─── Amber indicators ────────────────────────────────────────────────────────
-
-function _apply_amber_indicators(frm) {
-	if (_config_production_days !== null) {
-		const changed = (frm.doc.production_days || 0) !== _config_production_days;
-		frm.get_field("production_days").$wrapper.toggleClass("has-warning", changed);
-	}
-}

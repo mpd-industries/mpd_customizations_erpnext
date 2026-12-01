@@ -90,15 +90,6 @@ class TestManualRateSource(unittest.TestCase):
 		self.assertEqual(options[0].rate_freshness, "Missing")
 		self.assertEqual(options[0].delivered_rate, 0.0)
 
-	def test_confidence_score_all_in_delivered_no_breakup(self):
-		r = _record(rate_type="All-In Delivered", ex_works=None, name="MR-001")
-		with patch(_MODULE) as mock_frappe:
-			mock_frappe.get_all.return_value = [r]
-			result = self.source.batch_resolve([("MAT-001", "Indore")], PRICING_DT)
-
-		score = result[("MAT-001", "Indore")][0].confidence_score
-		self.assertLessEqual(score, 50.0)
-
 	def test_batch_resolve_multiple_pairs_one_call(self):
 		r1 = _record(item="MAT-001", city="Indore", name="MR-001")
 		r2 = _record(item="MAT-002", city="Indore", supplier="SUP-002", name="MR-002")
@@ -115,15 +106,3 @@ class TestManualRateSource(unittest.TestCase):
 		self.assertEqual(call_count[0], 1)
 		self.assertIn(("MAT-001", "Indore"), result)
 		self.assertIn(("MAT-002", "Indore"), result)
-
-	def test_second_best_populated(self):
-		r1 = _record(supplier="SUP-001", delivered=90.0, name="MR-001")
-		r2 = _record(supplier="SUP-002", delivered=100.0, name="MR-002")
-
-		with patch(_MODULE) as mock_frappe:
-			mock_frappe.get_all.return_value = [r1, r2]
-			result = self.source.batch_resolve([("MAT-001", "Indore")], PRICING_DT)
-
-		best = result[("MAT-001", "Indore")][0]
-		self.assertEqual(best.second_best_supplier, "SUP-002")
-		self.assertEqual(best.second_best_rate, 100.0)

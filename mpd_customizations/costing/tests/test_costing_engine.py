@@ -9,9 +9,7 @@ from mpd_customizations.costing.services.costing_engine import CostingEngine
 def _make_config():
 	return CostingConfig(
 		engine_version="1.0.0",
-		production_days=30,
 		supplier_financing_rate_pct=12.0,
-		actual_cost_of_capital_pct=9.0,
 		credit_benefit_rate_pct=8.0,
 		customer_credit_rate_pct=16.0,
 		auto_exclusion_threshold_pct=15.0,
@@ -39,8 +37,6 @@ class TestCostingEngine(unittest.TestCase):
 		doc.item = "PAINT-001"
 		doc.processor = "PROC-001"
 		doc.solids_content_pct = 70.0
-		doc.production_days = 30
-		doc.supplier_financing_rate_pct = 12.0
 		doc.preferred_bom = None
 		doc.additional_charges = []
 		doc.rate_lines = []
@@ -95,7 +91,6 @@ class TestCostingEngine(unittest.TestCase):
 		row.rate_freshness = "Current"
 		row.supplier = None
 		row.override_reason = ""
-		row.confidence_score = 100.0
 		return row
 
 	@patch("mpd_customizations.costing.services.costing_engine.RateFetcher")

@@ -34,16 +34,11 @@ class RateSourceRegistry:
 					delivered_rate=0.0,
 					valid_from=pricing_dt,
 					rate_freshness="Missing",
-					confidence_score=0.0,
 				)
 				continue
 
 			options.sort(key=lambda o: (_FRESHNESS_ORDER.get(o.rate_freshness, 9), o.delivered_rate))
-			best = options[0]
-			if len(options) > 1:
-				best.second_best_supplier = options[1].supplier
-				best.second_best_rate = options[1].delivered_rate
-			result[pair] = best
+			result[pair] = options[0]
 
 		return result
 

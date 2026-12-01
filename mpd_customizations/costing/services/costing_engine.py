@@ -143,9 +143,6 @@ class CostingEngine:
 						"is_overridden": is_overridden,
 						"amount_per_kg": amount,
 						"is_scrap": 0,
-						"confidence_score": (
-							rl.confidence_score if rl and hasattr(rl, "confidence_score") else 50.0
-						),
 					}
 				)
 
@@ -172,7 +169,6 @@ class CostingEngine:
 						"working_rate": scrap_rate,
 						"amount_per_kg": scrap_amount,
 						"is_scrap": 1,
-						"confidence_score": 0.0,
 					}
 				)
 
@@ -599,12 +595,6 @@ def find_selected_combo(combinations: list, selected_bom: str | None = None):
 			if combo.get("bom") == selected_bom:
 				return combo
 	return None
-
-
-def _compute_mode(selected_combination) -> str:
-	if selected_combination:
-		return "Ready to Quote"
-	return "Ready for Working"
 
 
 def _sync_to_pricing_request(doc, mode: str, confirmed_selling_price=None):

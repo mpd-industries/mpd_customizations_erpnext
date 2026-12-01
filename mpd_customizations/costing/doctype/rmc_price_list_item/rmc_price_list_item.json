@@ -1,0 +1,191 @@
+{
+ "actions": [],
+ "creation": "2026-12-02 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "item",
+  "item_label",
+  "item_group",
+  "bom",
+  "formulation_id",
+  "is_default",
+  "uom",
+  "column_break_cost",
+  "rmc_per_unit",
+  "gross_rm_per_unit",
+  "process_loss_pct",
+  "prev_rmc_per_unit",
+  "change_pct",
+  "warning",
+  "section_break_rates",
+  "rates_material_rate",
+  "rates_purchase",
+  "rates_expired",
+  "rates_formulation",
+  "rates_missing",
+  "missing_items",
+  "breakdown"
+ ],
+ "fields": [
+  {
+   "fieldname": "item",
+   "fieldtype": "Link",
+   "label": "Product",
+   "options": "Item",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 3
+  },
+  {
+   "fieldname": "item_label",
+   "fieldtype": "Data",
+   "label": "Product Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "item_group",
+   "fieldtype": "Link",
+   "label": "Item Group",
+   "options": "Item Group",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bom",
+   "fieldtype": "Link",
+   "label": "Formulation (BOM)",
+   "options": "BOM",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 2
+  },
+  {
+   "fieldname": "formulation_id",
+   "fieldtype": "Data",
+   "label": "Formulation ID",
+   "read_only": 1
+  },
+  {
+   "fieldname": "is_default",
+   "fieldtype": "Check",
+   "label": "Default BOM",
+   "read_only": 1
+  },
+  {
+   "fieldname": "uom",
+   "fieldtype": "Data",
+   "label": "Per",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_cost",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "rmc_per_unit",
+   "fieldtype": "Currency",
+   "label": "RMC",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 2,
+   "description": "Raw material cost per unit of product, with process loss. Scrap credits are not taken off."
+  },
+  {
+   "fieldname": "gross_rm_per_unit",
+   "fieldtype": "Currency",
+   "label": "Raw Materials Before Loss",
+   "read_only": 1
+  },
+  {
+   "fieldname": "process_loss_pct",
+   "fieldtype": "Percent",
+   "label": "Process Loss",
+   "read_only": 1
+  },
+  {
+   "fieldname": "prev_rmc_per_unit",
+   "fieldtype": "Currency",
+   "label": "Previous Month RMC",
+   "read_only": 1
+  },
+  {
+   "fieldname": "change_pct",
+   "fieldtype": "Percent",
+   "label": "Change",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "section_break_rates",
+   "fieldtype": "Section Break",
+   "label": "Rates Used"
+  },
+  {
+   "fieldname": "rates_material_rate",
+   "fieldtype": "Int",
+   "label": "From Valid Material Rate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rates_purchase",
+   "fieldtype": "Int",
+   "label": "From Last Purchase",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rates_expired",
+   "fieldtype": "Int",
+   "label": "From Expired Material Rate",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rates_formulation",
+   "fieldtype": "Int",
+   "label": "From Sub-Formulation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "rates_missing",
+   "fieldtype": "Int",
+   "label": "Missing",
+   "in_list_view": 1,
+   "read_only": 1,
+   "columns": 1
+  },
+  {
+   "fieldname": "missing_items",
+   "fieldtype": "Small Text",
+   "label": "Missing Raw Materials",
+   "read_only": 1
+  },
+  {
+   "fieldname": "breakdown",
+   "fieldtype": "JSON",
+   "label": "Breakdown",
+   "read_only": 1,
+   "hidden": 1
+  },
+  {
+   "fieldname": "warning",
+   "fieldtype": "Small Text",
+   "label": "Check",
+   "read_only": 1,
+   "in_list_view": 0,
+   "description": "Something about the formulation makes this RMC doubtful."
+  }
+ ],
+ "index_web_pages_for_search": 0,
+ "links": [],
+ "modified": "2026-12-02 12:30:00.000000",
+ "modified_by": "Administrator",
+ "module": "Costing",
+ "name": "RMC Price List Item",
+ "owner": "Administrator",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 0,
+ "permissions": []
+}

@@ -1,4 +1,4 @@
-"""Pricing approval workflow and rate-conflict checks.
+"""Pricing approval workflow.
 
 The whitelisted endpoints in costing/api/costing.py check permissions and
 delegate here.
@@ -6,7 +6,7 @@ delegate here.
 
 import frappe
 from frappe import _
-from frappe.utils import add_days, add_years, getdate, now_datetime, today
+from frappe.utils import add_days, now_datetime, today
 
 STANDARD_COSTED_PRICE_LIST = "Standard Costed"
 QUOTE_VALIDITY_DAYS = 14
@@ -58,34 +58,6 @@ def select_combination(pricing_calculation_name: str, bom: str):
 		)
 
 	return {"selling_price_per_kg": selling_price, "mode": new_mode}
-
-
-def check_rate_conflict(
-	item: str, supplier: str, city: str, valid_from: str, valid_to: str = None, exclude_name: str = None
-):
-	filters = {"item": item, "supplier": supplier, "city": city, "docstatus": 1}
-	if exclude_name:
-		filters["name"] = ["!=", exclude_name]
-
-	existing = frappe.get_all(
-		"Material Rate",
-		filters=filters,
-		fields=["name", "valid_from", "valid_to"],
-	)
-
-	vf = getdate(valid_from)
-	vt = getdate(valid_to) if valid_to else None
-	far_future = getdate(add_years(now_datetime(), 100))
-	vt_cmp = vt if vt else far_future
-
-	conflicts = []
-	for e in existing:
-		et_cmp = getdate(e.valid_to) if e.valid_to else far_future
-		ef = getdate(e.valid_from)
-		if ef < vt_cmp and et_cmp > vf:
-			conflicts.append({"name": e.name, "valid_from": str(e.valid_from), "valid_to": str(e.valid_to)})
-
-	return {"has_conflict": bool(conflicts), "conflicts": conflicts}
 
 
 def approve_customer_product(name: str):

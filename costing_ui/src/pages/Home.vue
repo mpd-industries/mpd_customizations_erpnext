@@ -42,6 +42,7 @@ function start(row) {
 		<div class="mb-8 flex flex-col gap-3 sm:flex-row sm:items-center">
 			<div class="flex-1"><ProductSearch autofocus @pick="start" /></div>
 			<Button size="lg" icon-left="lucide-flask-conical" :label="__('Raw materials')" @click="go('rm')" />
+			<Button size="lg" icon-left="lucide-receipt-indian-rupee" :label="__('RMC price list')" @click="go('rmc')" />
 		</div>
 
 		<div v-if="home.loading && !home.data" class="grid gap-4 md:grid-cols-3">

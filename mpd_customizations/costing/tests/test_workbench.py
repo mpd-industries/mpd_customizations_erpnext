@@ -182,8 +182,6 @@ class TestCopyPreviousCosting(unittest.TestCase):
 			city=city,
 			selected_combination="BOM-2",
 			preferred_bom="BOM-1",
-			production_days=30,
-			supplier_financing_rate_pct=12,
 			customer_credit_rate_pct=16,
 			margin_type="% of Ex-Factory Cost",
 			margin_rate=8,
@@ -230,3 +228,23 @@ class TestCopyPreviousCosting(unittest.TestCase):
 	def test_customer_quotes_keep_the_customer_products_credit_days(self):
 		pc = self._copy(self._prev(), customer_product="CPR-1")
 		self.assertIsNone(pc.get("credit_days"))
+
+
+class TestRmcMassBalance(unittest.TestCase):
+	def _warn(self, qty, inputs, uom="Kg"):
+		from mpd_customizations.costing.services.rmc_price_list import _mass_balance_warning
+
+		bom = frappe._dict(quantity=qty)
+		return _mass_balance_warning(bom, [frappe._dict(stock_qty=q) for q in inputs], uom)
+
+	def test_normal_formulation_passes(self):
+		self.assertEqual(self._warn(100, [60, 41]), "")
+
+	def test_condensation_loss_passes(self):
+		self.assertEqual(self._warn(30.6, [100]), "")
+
+	def test_percentages_under_quantity_one_is_flagged(self):
+		self.assertIn("100.0×", self._warn(1, [60, 40]))
+
+	def test_other_units_are_not_judged(self):
+		self.assertEqual(self._warn(1, [60, 40], uom="Nos"), "")

@@ -44,6 +44,9 @@ scheduler_events = {
 	"daily": [
 		"mpd_customizations.costing.services.rate_validity_monitor.run_rate_validity_check",
 	],
+	"monthly": [
+		"mpd_customizations.costing.services.rmc_price_list.generate_for_current_month",
+	],
 }
 
 fixtures = [

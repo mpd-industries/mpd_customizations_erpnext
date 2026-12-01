@@ -142,7 +142,7 @@ function _render_pr_actions(frm) {
 	const status = frm.doc.status || "Draft";
 	const pc = frm.doc.pricing_calculation;
 
-	if (pc) {
+	if (pc && frappe.user.has_role(["Costing Approver", "System Manager"])) {
 		frm.add_custom_button(__("Open in Workbench"), () => {
 			frappe.set_route("costing", pc);
 		}).addClass("btn-primary");

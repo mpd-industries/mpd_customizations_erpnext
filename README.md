@@ -129,7 +129,7 @@ Ex-factory cost per kg for resin and coating products made by contract processor
 
 ### Costing Workbench (`/app/costing`)
 
-Where costings are made and worked. It is a Vue island (Frappe v16's way of running a Vue app inside a desk page, in a shadow root), built from `costing_ui/` and mounted on the Frappe UI page `costing/page/costing`. Routes:
+Where costings are made and worked, by the people who decide the margin: the page and every `costing/api/workbench.py` call are limited to Costing Approver and System Manager. Everyone else uses the Pricing Request and Pricing Calculation forms. It is a Vue island (Frappe v16's way of running a Vue app inside a desk page, in a shadow root), built from `costing_ui/` and mounted on the Frappe UI page `costing/page/costing`. Routes:
 
 | Route | Screen |
 |---|---|
@@ -137,12 +137,13 @@ Where costings are made and worked. It is a Vue island (Frappe v16's way of runn
 | `/app/costing/new?cp=…` or `?item=…` | Everything known about the product (customer terms, formulations, every past costing and its price) and what to start from |
 | `/app/costing/<PC-…>` | The worksheet: formulation cards, price build-up against the costing it started from, raw materials with rate, quote, last paid, 12-month trend and stock, all other inputs, approval |
 | `/app/costing/rm`, `/app/costing/rm/<item>` | Every BOM raw material; one material's quoted vs paid trend, stock by warehouse, suppliers, purchases, where used |
+| `/app/costing/rmc` | The monthly RMC price list (below) |
 
 The island calls only `costing/api/workbench.py`. Each edit is one `update_worksheet` call that saves, re-costs and returns the whole worksheet. Raw-material context comes from `costing/services/rm_insights.py`: Material Rates and purchase invoice prices, both per stock UOM, plus `Bin` stock and BOM usage, batched for any number of items.
 
 Costing rates still come only from submitted Material Rates. Purchase invoice prices are shown beside them and can be used as a rate in one click, which records an override with the invoice as the reason. A missing rate or freight can be added from the worksheet: a Rate Manager's entry is submitted at once; anyone else's is saved as a draft.
 
-The Pricing Request and Pricing Calculation forms remain and have an **Open in Workbench** button; their list views start new costings in the workbench.
+The Pricing Request and Pricing Calculation forms remain; for Costing Approvers they have an **Open in Workbench** button and their list views start new costings in the workbench. Drafts can be deleted: deleting a request deletes its draft calculation, and deleting a calculation removes its pending rate requests and clears links to it. Approved (submitted) costings must be cancelled first.
 
 Build the island with the app (`bench build --app mpd_customizations` runs the root `package.json`), or on its own:
 
@@ -170,7 +171,9 @@ Roles: Costing User, Costing Approver, Rate Manager, Costing Sales, R&D Manager,
 
 A daily job emails Rate Managers about submitted Material Rates expiring soon (`rate_validity_monitor`). The Item Rate History report charts what was paid against what was quoted for one item.
 
-Costing Combination and Costing Material Line are unused: the engine keeps combinations in `costing_raw`. They are candidates for removal.
+### RMC price list
+
+On the 1st of each month `costing/services/rmc_price_list.py` prices every active BOM at the latest rates and saves an **RMC Price List** (`RMC-YYYY-MM`, one row per BOM, the product's default BOM flagged). Each raw material is priced at its cheapest valid Material Rate (60-day credit), else the last price paid on a purchase invoice, else its last expired Material Rate, else, for an intermediate, its own default BOM's RMC. RMC = raw materials × (1 + process loss); scrap credits are not deducted. Each row records how many rates came from each source, which raw materials had none, the change against last month, and a warning when a BOM's input weight is more than 5× its output (a formulation typed as percentages under a BOM quantity of 1). The default BOM's RMC is kept as an Item Price on the `RMC` price list, except for rows with a warning. See it at `/app/costing/rmc`, or export it with the **RMC Price List** report; **Re-price now** rebuilds the current month.
 
 ## Asset organizer
 

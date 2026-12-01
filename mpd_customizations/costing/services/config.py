@@ -6,9 +6,7 @@ import frappe
 @dataclass
 class CostingConfig:
 	engine_version: str
-	production_days: int
 	supplier_financing_rate_pct: float
-	actual_cost_of_capital_pct: float
 	credit_benefit_rate_pct: float
 	customer_credit_rate_pct: float
 	auto_exclusion_threshold_pct: float
@@ -25,9 +23,7 @@ def get_config() -> CostingConfig:
 	doc = frappe.get_single("Costing Configuration")
 	config = CostingConfig(
 		engine_version=doc.engine_version or "1.0.0",
-		production_days=doc.production_days or 30,
 		supplier_financing_rate_pct=doc.supplier_financing_rate_pct or 12.0,
-		actual_cost_of_capital_pct=doc.actual_cost_of_capital_pct or 9.0,
 		credit_benefit_rate_pct=doc.credit_benefit_rate_pct or 8.0,
 		customer_credit_rate_pct=doc.customer_credit_rate_pct or 16.0,
 		auto_exclusion_threshold_pct=doc.auto_exclusion_threshold_pct or 15.0,

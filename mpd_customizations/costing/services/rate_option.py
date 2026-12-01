@@ -15,9 +15,6 @@ class RateOption:
 	supplier_credit_days: int = 0
 	lead_time_days: Optional[int] = None
 	valid_to: Optional[datetime] = None
-	confidence_score: float = 50.0
-	second_best_supplier: Optional[str] = None
-	second_best_rate: float = 0.0
 	rate_60d_equivalent: float = 0.0
 	prev_rate: float = 0.0
 	market_rate_count: int = 0

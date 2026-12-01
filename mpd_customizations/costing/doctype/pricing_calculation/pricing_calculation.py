@@ -19,12 +19,6 @@ class PricingCalculation(Document):
 			if not (0 < self.solids_content_pct < 100):
 				frappe.throw(_("Solids Content % must be between 0 and 100 (exclusive)."))
 
-		if self.production_days is not None and self.production_days <= 0:
-			frappe.throw(_("Production Days must be positive."))
-
-		if self.supplier_financing_rate_pct is not None and self.supplier_financing_rate_pct <= 0:
-			frappe.throw(_("Supplier Financing Rate must be positive."))
-
 		if self.customer_product_ref:
 			cp_status = frappe.db.get_value("Customer Product", self.customer_product_ref, "status")
 			if cp_status != "Approved":
@@ -86,13 +80,14 @@ class PricingCalculation(Document):
 		)
 
 	def on_trash(self):
+		"""A draft costing can always be deleted: drop its pending rate requests and every link to it."""
 		if self.pricing_request:
 			frappe.db.set_value("Pricing Request", self.pricing_request, "pricing_calculation", "")
-		frappe.db.delete("Material Rate", {"pricing_calculation": self.name, "docstatus": 0})
-		if frappe.db.has_column("Freight Rate", "pricing_calculation"):
-			frappe.db.delete("Freight Rate", {"pricing_calculation": self.name, "docstatus": 0})
-
-	def sync_status_to_request(self):
-		if not self.pricing_request:
-			return
-		frappe.db.set_value("Pricing Request", self.pricing_request, {"status": self.mode})
+		# Costings that were started from this one keep their data, only the reference goes.
+		frappe.db.set_value(
+			"Pricing Request", {"previous_pricing_ref": self.name}, "previous_pricing_ref", None
+		)
+		for doctype in ("Material Rate", "Freight Rate"):
+			# Pending requests this costing raised go; submitted rates stay, unlinked.
+			frappe.db.delete(doctype, {"pricing_calculation": self.name, "docstatus": 0})
+			frappe.db.set_value(doctype, {"pricing_calculation": self.name}, "pricing_calculation", None)
