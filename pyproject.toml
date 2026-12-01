@@ -8,12 +8,14 @@ requires-python = ">=3.10"
 readme = "README.md"
 dynamic = ["version"]
 dependencies = [
-    "litellm==1.83.4",
-    "scikit-learn==1.8.0",
-    "mcp>=1.0",
+    # litellm is pinned by frappe (studio/flow). Don't pin it here, or it
+    # replaces frappe's copy and breaks Flow.
+    "litellm",
+    "scikit-learn~=1.8.0",
     "sarvamai==0.1.28",
+    # pypdf is pinned by frappe (==6.21.4); keep only a floor.
     "pypdf>=6.8.0",
-    "imageio-ffmpeg==0.8.2",
+    "imageio-ffmpeg~=0.8.2",
     # Frappe is installed and managed by bench. This app runs on Frappe 16.
 ]
 
