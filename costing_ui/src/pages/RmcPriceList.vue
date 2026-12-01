@@ -78,6 +78,7 @@ const SOURCE = {
 	purchase: { label: __("Last paid"), theme: "blue" },
 	purchase_order: { label: __("Purchase order"), theme: "blue" },
 	expired: { label: __("Expired rate"), theme: "amber" },
+	alternative: { label: __("Item alternative"), theme: "violet" },
 	formulation: { label: __("Own formulation"), theme: "violet" },
 	missing: { label: __("Missing"), theme: "red" },
 };
@@ -213,6 +214,7 @@ function openSource(line) {
 											<Badge v-if="r.rates_purchase_order" theme="blue" size="sm" :label="__('{0} PO', [r.rates_purchase_order])" />
 											<Badge v-if="r.rates_purchase" theme="blue" size="sm" :label="__('{0} last paid', [r.rates_purchase])" />
 											<Badge v-if="r.rates_expired" theme="amber" size="sm" :label="__('{0} expired', [r.rates_expired])" />
+											<Badge v-if="r.rates_alternative" theme="violet" size="sm" :label="__('{0} via alternative', [r.rates_alternative])" />
 											<Badge v-if="r.rates_formulation" theme="violet" size="sm" :label="__('{0} own BOM', [r.rates_formulation])" />
 											<Tooltip v-if="r.rates_missing" :text="r.missing_items">
 												<Badge theme="red" size="sm" :label="__('{0} missing', [r.rates_missing])" />

@@ -32,6 +32,7 @@ def execute(filters=None):
 			"rates_purchase",
 			"rates_purchase_order",
 			"rates_expired",
+			"rates_alternative",
 			"rates_formulation",
 			"rates_missing",
 			"missing_items",
@@ -71,6 +72,7 @@ def _columns():
 		{"fieldname": "rates_purchase", "label": _("Last Paid"), "fieldtype": "Int", "width": 80},
 		{"fieldname": "rates_purchase_order", "label": _("PO"), "fieldtype": "Int", "width": 60},
 		{"fieldname": "rates_expired", "label": _("Expired"), "fieldtype": "Int", "width": 70},
+		{"fieldname": "rates_alternative", "label": _("Alternative"), "fieldtype": "Int", "width": 90},
 		{"fieldname": "rates_formulation", "label": _("Own BOM"), "fieldtype": "Int", "width": 80},
 		{"fieldname": "rates_missing", "label": _("Missing"), "fieldtype": "Int", "width": 70},
 		{

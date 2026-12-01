@@ -28,6 +28,7 @@ SOURCE_LABELS = {
 	"purchase": "Last purchase",
 	"purchase_order": "Purchase Order",
 	"expired": "Expired Material Rate",
+	"alternative": "Item Alternative",
 	"formulation": "Own formulation",
 	"missing": "Missing",
 }
@@ -89,7 +90,8 @@ def compute() -> list[dict]:
 		lines[bi.parent].append(bi)
 
 	rm_items = sorted({bi.item_code for rows in lines.values() for bi in rows})
-	summary = rm_insights.rm_summary(rm_items)
+	alts = rm_insights.alternatives(rm_items)
+	summary = rm_insights.rm_summary(sorted(set(rm_items) | {a for v in alts.values() for a in v}))
 	products = rm_insights.item_info(list({b.item for b in boms}))
 	default_bom = {b.item: b.name for b in boms if b.is_default}
 	for b in boms:
@@ -137,6 +139,21 @@ def compute() -> list[dict]:
 		return result
 
 	def rate_for(item, trail):
+		own = newest(item)
+		if own:
+			return own[:3]
+		# No price of its own: the newest price among its Item Alternatives.
+		found = [p for a in alts.get(item, []) if (p := newest(a))]
+		if found:
+			rate, _source, ref, day = max(found, key=lambda p: p[3])
+			return rate, "alternative", ref
+		bom = default_bom.get(item)
+		if bom and item not in trail:
+			return bom_cost(bom, trail)[0], "formulation", bom
+		return 0.0, "missing", None
+
+	def newest(item):
+		"""(rate, source, ref, date) of the item's most recent price, or None."""
 		s = summary.get(item) or {}
 		# The most recent price wins, whatever its source. Same day: quote, then order, then invoice.
 		candidates = []
@@ -152,12 +169,9 @@ def compute() -> list[dict]:
 		if lp:
 			candidates.append((getdate(lp["date"]), 2, equalised(lp), "purchase", lp["invoice"]))
 		if candidates:
-			_day, _rank, rate, source, ref = max(candidates, key=lambda c: (c[0], -c[1]))
-			return rate, source, ref
-		own = default_bom.get(item)
-		if own and item not in trail:
-			return bom_cost(own, trail)[0], "formulation", own
-		return 0.0, "missing", None
+			day, _rank, rate, source, ref = max(candidates, key=lambda c: (c[0], -c[1]))
+			return rate, source, ref, day
+		return None
 
 	rows = []
 	for b in boms:
@@ -183,6 +197,7 @@ def compute() -> list[dict]:
 				"rates_purchase": counts["purchase"],
 				"rates_purchase_order": counts["purchase_order"],
 				"rates_expired": counts["expired"],
+				"rates_alternative": counts["alternative"],
 				"rates_formulation": counts["formulation"],
 				"rates_missing": counts["missing"],
 				"missing_items": ", ".join(

@@ -30,6 +30,26 @@ def bom_raw_materials() -> list[str]:
 	return sorted(rows)
 
 
+def alternatives(items: list[str]) -> dict:
+	"""item → its Item Alternatives (a two-way alternative counts in both directions)."""
+	out = {i: [] for i in items}
+	if not items:
+		return out
+	for a in frappe.get_all(
+		"Item Alternative",
+		filters={"item_code": ["in", items]},
+		fields=["item_code", "alternative_item_code"],
+	):
+		out[a.item_code].append(a.alternative_item_code)
+	for a in frappe.get_all(
+		"Item Alternative",
+		filters={"alternative_item_code": ["in", items], "two_way": 1},
+		fields=["item_code", "alternative_item_code"],
+	):
+		out[a.alternative_item_code].append(a.item_code)
+	return {k: sorted(set(v) - {k}) for k, v in out.items()}
+
+
 def item_info(items: list[str]) -> dict:
 	if not items:
 		return {}

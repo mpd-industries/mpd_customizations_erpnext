@@ -10,6 +10,7 @@
   "custom_item_label",
   "uom",
   "city",
+  "alternative_item",
   "supplier",
   "rate_source_type",
   "rate_source_ref",
@@ -150,11 +151,19 @@
    "label": "Rate Source Type",
    "read_only": 1,
    "hidden": 1
+  },
+  {
+   "fieldname": "alternative_item",
+   "fieldtype": "Link",
+   "options": "Item",
+   "label": "Priced On Alternative",
+   "read_only": 1,
+   "description": "This item had no price of its own, so the newest price of this Item Alternative was used."
   }
  ],
  "istable": 1,
  "links": [],
- "modified": "2026-12-02 15:00:00.000000",
+ "modified": "2026-12-02 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Costing Rate Line",

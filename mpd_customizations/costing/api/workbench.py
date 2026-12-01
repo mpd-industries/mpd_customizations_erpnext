@@ -698,6 +698,7 @@ def _worksheet(doc):
 				"supplier": rl.supplier,
 				"rate_source_ref": rl.rate_source_ref,
 				"rate_source_type": rl.get("rate_source_type") or "Material Rate",
+				"alternative_item": rl.get("alternative_item"),
 				"fetched_rate": flt(rl.fetched_rate),
 				"working_rate": flt(rl.working_rate),
 				"fetched_credit_days": cint(rl.fetched_supplier_credit_days),

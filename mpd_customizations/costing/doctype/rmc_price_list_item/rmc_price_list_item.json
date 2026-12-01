@@ -23,6 +23,7 @@
   "rates_purchase",
   "rates_purchase_order",
   "rates_expired",
+  "rates_alternative",
   "rates_formulation",
   "rates_missing",
   "missing_items",
@@ -180,11 +181,17 @@
    "fieldtype": "Int",
    "label": "From Purchase Order",
    "read_only": 1
+  },
+  {
+   "fieldname": "rates_alternative",
+   "fieldtype": "Int",
+   "label": "From Item Alternative",
+   "read_only": 1
   }
  ],
  "index_web_pages_for_search": 0,
  "links": [],
- "modified": "2026-12-02 15:00:00.000000",
+ "modified": "2026-12-02 17:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "RMC Price List Item",
