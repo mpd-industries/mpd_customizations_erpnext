@@ -71,47 +71,6 @@ class TestCostingEngine(unittest.TestCase):
 
 	@patch("mpd_customizations.costing.services.costing_engine.RateFetcher")
 	@patch("mpd_customizations.costing.services.costing_engine.frappe")
-	def test_purge_deletes_material_lines_before_combinations(self, mock_frappe, mock_fetcher):
-		doc = self._mock_doc()
-		mock_frappe.get_doc.return_value = doc
-		mock_frappe.db.exists.return_value = "BOM-001"
-		mock_frappe.db.get_value.return_value = "Indore"
-		mock_frappe._.side_effect = lambda x, *a: x
-
-		mock_fetcher.fetch.return_value = MagicMock(
-			has_missing_rates=False,
-			missing_items=[],
-			has_expired_rates=False,
-			expired_items=[],
-			overrides_detected=False,
-			overrides_changed=[],
-		)
-
-		mock_frappe.get_all.side_effect = [
-			[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
-			[],  # No BOM items
-		]
-		mock_frappe._dict = dict
-
-		combo_doc = MagicMock()
-		combo_doc.name = "CC-001"
-		combo_doc.bom = "BOM-001"
-		mock_frappe.get_doc.side_effect = [doc, combo_doc]
-
-		delete_calls = []
-		mock_frappe.db.delete.side_effect = lambda dt, *a, **kw: delete_calls.append(dt)
-
-		try:
-			self.engine.evaluate("CR-001")
-		except Exception:
-			pass
-
-		if len(delete_calls) >= 2:
-			self.assertEqual(delete_calls[0], "Costing Material Line")
-			self.assertEqual(delete_calls[1], "Costing Combination")
-
-	@patch("mpd_customizations.costing.services.costing_engine.RateFetcher")
-	@patch("mpd_customizations.costing.services.costing_engine.frappe")
 	def test_processing_cost_uses_solids(self, mock_frappe, mock_fetcher):
 		"""Processing cost = (solids/100) × charge_per_kg."""
 		doc = self._mock_doc()

@@ -112,6 +112,11 @@ frappe.ui.form.on("Pricing Calculation", {
 	},
 
 	refresh(frm) {
+		if (!frm.is_new()) {
+			frm.add_custom_button(__("Open in Workbench"), () => {
+				frappe.set_route("costing", frm.doc.name);
+			}).addClass("btn-primary");
+		}
 		_set_customer_product_ref_query(frm);
 		_render_request_breadcrumb(frm);
 		_render_action_bar(frm);
@@ -301,16 +306,23 @@ function _render_action_bar(frm) {
 		}, __("Decision"));
 
 		frm.add_custom_button(__("Reject"), () => {
-			frappe.call({
-				method: `${API}.reject_pricing_calculation`,
-				args: { pricing_calculation_name: frm.doc.name },
-				callback(r) {
-					if (r.message) {
-						frappe.show_alert({ message: __("Rejected"), indicator: "red" });
-						frm.reload_doc();
-					}
+			frappe.prompt(
+				{ fieldname: "reason", label: __("Rejection Reason"), fieldtype: "Small Text", reqd: 1 },
+				(values) => {
+					frappe.call({
+						method: `${API}.reject_pricing_calculation`,
+						args: { pricing_calculation_name: frm.doc.name, reason: values.reason },
+						callback(r) {
+							if (r.message) {
+								frappe.show_alert({ message: __("Rejected"), indicator: "red" });
+								frm.reload_doc();
+							}
+						},
+					});
 				},
-			});
+				__("Reject Costing"),
+				__("Reject")
+			);
 		}, __("Decision"));
 	}
 

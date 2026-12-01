@@ -35,9 +35,13 @@ class PricingCalculation(Document):
 			)
 			self.is_export = cp_is_export
 		elif self.item:
-			bom_exists = frappe.db.exists("BOM", {"item": self.item})
+			bom_exists = frappe.db.exists("BOM", {"item": self.item, "is_active": 1, "docstatus": 1})
 			if not bom_exists:
-				frappe.throw(_("Item {0} has no BOM. Only items with a BOM can be costed.").format(self.item))
+				frappe.throw(
+					_("Item {0} has no active submitted BOM. Only items with a BOM can be costed.").format(
+						self.item
+					)
+				)
 
 		# Recompute packaging line derived fields
 		for pl in self.packaging_lines or []:

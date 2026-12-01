@@ -10,11 +10,11 @@ from mpd_customizations.costing.services.rate_source_registry import get_default
 @dataclass
 class FetchResult:
 	has_missing_rates: bool = False
-	missing_items: List[str] = field(default_factory=list)
+	missing_items: list[str] = field(default_factory=list)
 	has_expired_rates: bool = False
-	expired_items: List[str] = field(default_factory=list)
+	expired_items: list[str] = field(default_factory=list)
 	overrides_detected: bool = False
-	overrides_changed: List[str] = field(default_factory=list)
+	overrides_changed: list[str] = field(default_factory=list)
 
 
 class RateFetcher:
@@ -33,7 +33,7 @@ class RateFetcher:
 		else:
 			boms = frappe.get_all(
 				"BOM",
-				filters={"item": doc.item},
+				filters={"item": doc.item, "is_active": 1, "docstatus": 1},
 				fields=["name", "item", "quantity", "custom_formulation_id"],
 			)
 

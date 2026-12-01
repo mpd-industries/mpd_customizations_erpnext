@@ -216,7 +216,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-05-09 11:31:35.559317",
+ "modified": "2026-12-01 19:12:29.450707",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Material Rate",
@@ -259,7 +259,8 @@
    "role": "Costing User",
    "share": 1,
    "create": 1,
-   "write": 1
+   "write": 1,
+   "read": 1
   },
   {
    "email": 1,

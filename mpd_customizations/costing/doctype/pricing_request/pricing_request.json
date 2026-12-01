@@ -23,6 +23,7 @@
   "status",
   "confirmed_price_per_kg",
   "total_price",
+  "rejection_reason",
   "col_break_status",
   "section_break_cost_summary",
   "cost_summary_json",
@@ -217,8 +218,8 @@
   {
    "fieldname": "previous_pricing_ref",
    "fieldtype": "Link",
-   "label": "Pre-filled From",
-   "options": "Pricing Request",
+   "label": "Reused From",
+   "options": "Pricing Calculation",
    "read_only": 1
   },
   {
@@ -230,11 +231,18 @@
    "print_hide": 1,
    "read_only": 1,
    "search_index": 1
+  },
+  {
+   "fieldname": "rejection_reason",
+   "fieldtype": "Small Text",
+   "label": "Rejection Reason",
+   "read_only": 1,
+   "depends_on": "eval:doc.status=='Rejected'"
   }
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-05-18 11:27:58.920997",
+ "modified": "2026-12-01 19:12:29.450707",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Pricing Request",

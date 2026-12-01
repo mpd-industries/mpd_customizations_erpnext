@@ -1,12 +1,55 @@
 import frappe
-from frappe.utils import getdate, today
+from frappe.utils import add_months, getdate, today
+
+from mpd_customizations.costing.services import rm_insights
 
 
 def execute(filters=None):
-	filters = filters or {}
+	filters = frappe._dict(filters or {})
 	columns = _get_columns()
 	data = _get_data(filters)
-	return columns, data
+	chart = _get_chart(filters) if filters.get("item") else None
+	return columns, data, None, chart
+
+
+def _get_chart(filters):
+	"""Monthly: what we paid (purchase invoices) against what suppliers quoted (Material Rates)."""
+	since = filters.get("from_date") or add_months(today(), -24)
+	paid = rm_insights.purchase_history([filters.item], since)
+	quoted = rm_insights.material_rate_history([filters.item], city=filters.get("city"), since=since)
+	months = sorted(
+		{getdate(p["date"]).strftime("%Y-%m") for p in paid}
+		| {getdate(q.valid_from).strftime("%Y-%m") for q in quoted}
+	)
+	if len(months) < 2:
+		return None
+
+	def paid_in(month):
+		rows = [p for p in paid if getdate(p["date"]).strftime("%Y-%m") == month]
+		qty = sum(p["qty"] for p in rows)
+		return round(sum(p["rate"] * p["qty"] for p in rows) / qty, 2) if qty else None
+
+	def quoted_in(month):
+		# The cheapest rate valid on the 15th of the month.
+		day = getdate(f"{month}-15")
+		valid = [
+			q.delivered_rate
+			for q in quoted
+			if getdate(q.valid_from) <= day and (not q.valid_to or getdate(q.valid_to) >= day)
+		]
+		return round(min(valid), 2) if valid else None
+
+	return {
+		"type": "line",
+		"data": {
+			"labels": months,
+			"datasets": [
+				{"name": "Paid (purchase invoices)", "values": [paid_in(m) for m in months]},
+				{"name": "Quoted (Material Rate)", "values": [quoted_in(m) for m in months]},
+			],
+		},
+		"lineOptions": {"spline": 0, "dotSize": 4},
+	}
 
 
 def _get_columns():
@@ -25,6 +68,12 @@ def _get_columns():
 		{"fieldname": "ex_works_rate", "label": "Ex-Works Rate", "fieldtype": "Currency", "width": 110},
 		{"fieldname": "freight_per_unit", "label": "Freight/Unit", "fieldtype": "Currency", "width": 100},
 		{"fieldname": "delivered_rate", "label": "Delivered Rate", "fieldtype": "Currency", "width": 120},
+		{
+			"fieldname": "rate_60d_equivalent",
+			"label": "Rate @ 60d Credit",
+			"fieldtype": "Currency",
+			"width": 130,
+		},
 		{"fieldname": "credit_days", "label": "Credit Days", "fieldtype": "Int", "width": 90},
 		{"fieldname": "lead_time_days", "label": "Lead Time", "fieldtype": "Int", "width": 80},
 		{"fieldname": "valid_from", "label": "Valid From", "fieldtype": "Datetime", "width": 140},
@@ -69,6 +118,7 @@ def _get_data(filters):
 			"ex_works_rate",
 			"freight_per_unit",
 			"delivered_rate",
+			"rate_60d_equivalent",
 			"credit_days",
 			"lead_time_days",
 			"valid_from",
@@ -100,43 +150,3 @@ def _get_data(filters):
 		result.append(row)
 
 	return result
-
-
-def get_filters():
-	return [
-		{
-			"fieldname": "item",
-			"label": "Item",
-			"fieldtype": "Link",
-			"options": "Item",
-			"reqd": 1,
-		},
-		{
-			"fieldname": "city",
-			"label": "City",
-			"fieldtype": "Link",
-			"options": "City",
-		},
-		{
-			"fieldname": "supplier",
-			"label": "Supplier",
-			"fieldtype": "Link",
-			"options": "Supplier",
-		},
-		{
-			"fieldname": "status",
-			"label": "Status",
-			"fieldtype": "Select",
-			"options": "\nAll\nCurrent\nExpired\nPending\nCancelled",
-		},
-		{
-			"fieldname": "from_date",
-			"label": "From Date",
-			"fieldtype": "Date",
-		},
-		{
-			"fieldname": "to_date",
-			"label": "To Date",
-			"fieldtype": "Date",
-		},
-	]

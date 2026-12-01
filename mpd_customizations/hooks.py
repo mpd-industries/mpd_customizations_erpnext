@@ -33,6 +33,12 @@ doc_events = {
 doc_events["Address"] = {
 	"on_update": "mpd_customizations.costing.services.city_sync.on_address_update",
 }
+doc_events["Material Rate"] = {
+	"on_submit": "mpd_customizations.costing.services.rate_arrival.on_material_rate_submit",
+}
+doc_events["Freight Rate"] = {
+	"on_submit": "mpd_customizations.costing.services.rate_arrival.on_freight_rate_submit",
+}
 
 scheduler_events = {
 	"daily": [

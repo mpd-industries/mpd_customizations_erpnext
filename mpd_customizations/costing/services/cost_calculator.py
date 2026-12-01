@@ -69,7 +69,7 @@ def compute_commission_amount(
 
 
 def compute_total_commission(
-	commissions: List[Dict],
+	commissions: list[dict],
 	total_cost_per_kg: float,
 	solids_content_pct: float,
 ) -> float:
@@ -91,13 +91,14 @@ def compute_margin(
 	solids_content_pct: float,
 ) -> float:
 	rate = margin_rate or 0
-	if margin_type == "% of Sale Price":
+	if margin_type == "% of Ex-Factory Cost":
+		# Markup on cost: the option Customer Product offers.
+		return total_cost_per_kg * rate / 100
+	elif margin_type == "% of Sale Price":
 		# Prevent division by zero or negative results if rate >= 100
 		if rate >= 100:
 			raise ValueError("Margin rate must be less than 100%")
-
-		commission_amount = (total_cost_per_kg * rate) / (100 - rate)
-		return commission_amount
+		return (total_cost_per_kg * rate) / (100 - rate)
 	elif margin_type == "Per kg of Output":
 		return rate
 	elif margin_type == "Per kg of Solids":

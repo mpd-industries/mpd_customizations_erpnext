@@ -9,6 +9,8 @@ def _make_doc(item="PAINT-001", processor="PROC-001"):
 	doc = MagicMock()
 	doc.item = item
 	doc.processor = processor
+	doc.city = "Indore"
+	doc.scrap_lines = []
 	doc.production_days = 30
 	doc.supplier_financing_rate_pct = 12.0
 	doc.rate_lines = []
@@ -47,6 +49,8 @@ def _make_rate_option(item="MAT-001", city="Indore", rate=105.0, freshness="Curr
 		supplier="SUP-001",
 		rate_source_ref="MR-002",
 		supplier_credit_days=credit,
+		# The fetcher costs on the stored 60-day-equivalent rate.
+		rate_60d_equivalent=rate,
 	)
 
 
@@ -72,6 +76,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-001", "item_name": "M1", "qty": 0.5, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict
@@ -109,6 +114,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-001", "item_name": "M1", "qty": 0.5, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict
@@ -142,6 +148,7 @@ class TestRateFetcher(unittest.TestCase):
 			mock_frappe.get_all.side_effect = [
 				[{"name": "BOM-001", "item": "PAINT-001", "quantity": 1, "custom_formulation_id": "F1"}],
 				[{"parent": "BOM-001", "item_code": "MAT-NEW", "item_name": "New", "qty": 0.3, "uom": "Kg"}],
+				[],  # no scrap items
 			]
 			mock_frappe._.side_effect = lambda x, *a: x
 			mock_frappe._dict = dict

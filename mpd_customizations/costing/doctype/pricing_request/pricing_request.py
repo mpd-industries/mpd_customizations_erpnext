@@ -71,6 +71,12 @@ def _run_initial_evaluation(pc_name):
 
 
 def _create_calculation(pr):
+	"""Creates the request's Pricing Calculation, reusing a previous costing when there is one.
+
+	`pr.flags.copy_from` names the costing to start from (the workbench passes the one the user
+	picked); `pr.flags.start_fresh` skips reuse. Without either, the last approved costing for the
+	same product is reused, as before.
+	"""
 	config = frappe.get_single("Costing Configuration")
 
 	pc_data = {
@@ -96,86 +102,143 @@ def _create_calculation(pr):
 		pc_data["customer"] = cp.customer
 		pc_data["customer_product_code"] = cp.customer_product_code
 		pc_data["is_export"] = cp.is_export or 0
+		pc_data["margin_type"] = cp.margin_type or ""
+		pc_data["margin_rate"] = cp.margin_rate or 0
 	else:
 		cp = None
 		pc_data["item"] = pr.product
 
 	pc = frappe.get_doc(pc_data)
 
-	if cp:
+	prev_name = _previous_costing_for(pr)
+	if prev_name:
+		copy_previous_costing(pc, prev_name)
+		frappe.db.set_value("Pricing Request", pr.name, "previous_pricing_ref", prev_name)
+	elif cp and cp.packaging_material:
 		# Pre-populate packaging line from Customer Product default
-		if cp.packaging_material:
-			pc.append(
-				"packaging_lines",
-				{
-					"packaging_material": cp.packaging_material,
-					"fill_quantity_kg": cp.fill_quantity_kg or 1.0,
-				},
-			)
-	# Pre-fill from last approved request
-	prev = _get_previous_approved(pr.product or None, pr.customer_product or None, pr.processor or None)
-	if prev:
-		pc.preferred_bom = prev.get("preferred_bom") or ""
-		pc.production_days = prev.get("production_days") or pc.production_days
-		pc.fetched_production_days = pc.production_days
-		pc.supplier_financing_rate_pct = (
-			prev.get("supplier_financing_rate_pct") or pc.supplier_financing_rate_pct
+		pc.append(
+			"packaging_lines",
+			{
+				"packaging_material": cp.packaging_material,
+				"fill_quantity_kg": cp.fill_quantity_kg or 1.0,
+			},
 		)
-		pc.fetched_supplier_financing_rate_pct = pc.supplier_financing_rate_pct
-
-		additional_charges = frappe.get_all(
-			"Costing Additional Charge",
-			filters={"parent": prev["name"], "parenttype": "Pricing Calculation"},
-			fields=["description", "basis", "rate"],
-		)
-		for c in additional_charges:
-			pc.append(
-				"additional_charges",
-				{
-					"description": c.description,
-					"basis": c.basis,
-					"rate": c.rate,
-				},
-			)
-
-		frappe.db.set_value("Pricing Request", pr.name, "previous_pricing_ref", prev["name"])
-
-		if prev.get("processor"):
-			pc.processor = prev["processor"]
-
-		prev_processing = frappe.get_all(
-			"Costing Processing Line",
-			filters={"parent": prev["name"], "parenttype": "Pricing Calculation"},
-			fields=[
-				"processor",
-				"processing_charge_ref",
-				"fetched_charge_per_kg",
-				"fetched_freight_per_unit",
-				"fetched_includes_outward_freight",
-				"working_charge_per_kg",
-				"working_freight_per_unit",
-				"working_includes_outward_freight",
-			],
-		)
-		for pl in prev_processing:
-			pc.append(
-				"processing_lines",
-				{
-					"processor": pl.processor,
-					"processing_charge_ref": pl.processing_charge_ref,
-					"fetched_charge_per_kg": pl.fetched_charge_per_kg,
-					"fetched_freight_per_unit": pl.fetched_freight_per_unit,
-					"fetched_includes_outward_freight": pl.fetched_includes_outward_freight,
-					"working_charge_per_kg": pl.working_charge_per_kg,
-					"working_freight_per_unit": pl.working_freight_per_unit,
-					"working_includes_outward_freight": pl.working_includes_outward_freight,
-				},
-			)
 
 	pc.insert(ignore_permissions=True)
 	frappe.db.set_value("Pricing Request", pr.name, "pricing_calculation", pc.name)
 
 	return pc.name
+
+
+def _previous_costing_for(pr):
+	if pr.flags.start_fresh:
+		return None
+	if pr.flags.copy_from:
+		if not frappe.db.exists("Pricing Calculation", pr.flags.copy_from):
+			frappe.throw(_("Costing {0} to reuse was not found.").format(pr.flags.copy_from))
+		return pr.flags.copy_from
+	prev = _get_previous_approved(pr.product or None, pr.customer_product or None, pr.processor or None)
+	return prev["name"] if prev else None
+
+
+# Child rows carried over when a costing is reused. Rate lines copy only overridden rows: the
+# fetcher keeps a working rate that differs from the fetched one and refreshes all others.
+_COPY_TABLES = {
+	"additional_charges": ("description", "basis", "rate"),
+	"scrap_lines": ("item", "item_name", "uom", "rate_per_kg", "notes"),
+	"processing_lines": (
+		"processor",
+		"processing_charge_ref",
+		"fetched_charge_per_kg",
+		"fetched_freight_per_unit",
+		"fetched_includes_outward_freight",
+		"working_charge_per_kg",
+		"working_freight_per_unit",
+		"working_includes_outward_freight",
+		"override_reason",
+	),
+	"packaging_lines": (
+		"packaging_material",
+		"fill_quantity_kg",
+		"packaging_rate_ref",
+		"fetched_rate_per_unit",
+		"fetched_rate_per_kg",
+		"working_rate_per_unit",
+		"working_rate_per_kg",
+		"override_reason",
+	),
+	"delivery_lines": (
+		"source_address",
+		"source_city",
+		"destination_address",
+		"destination_country",
+		"destination_city",
+		"is_export",
+		"transport_mode",
+		"incoterms",
+		"freight_rate_ref",
+		"fetched_freight_per_kg",
+		"fetched_forex_rate",
+		"fetched_currency",
+		"working_freight_per_kg",
+		"working_forex_rate",
+		"working_currency",
+		"override_reason",
+	),
+}
+_RATE_LINE_FIELDS = (
+	"item",
+	"item_name",
+	"custom_item_label",
+	"uom",
+	"city",
+	"supplier",
+	"rate_source_ref",
+	"fetched_rate",
+	"fetched_supplier_credit_days",
+	"working_rate",
+	"working_supplier_credit_days",
+	"override_reason",
+)
+_COPY_FIELDS = (
+	"preferred_bom",
+	"production_days",
+	"supplier_financing_rate_pct",
+	"customer_credit_rate_pct",
+	"margin_type",
+	"margin_rate",
+)
+
+
+def copy_previous_costing(pc, prev_name):
+	"""Starts `pc` (unsaved) from costing `prev_name`: parameters, overrides, charges, scrap rates."""
+	prev = frappe.get_doc("Pricing Calculation", prev_name)
+
+	for field in _COPY_FIELDS:
+		if prev.get(field):
+			pc.set(field, prev.get(field))
+	pc.fetched_production_days = pc.production_days
+	pc.fetched_supplier_financing_rate_pct = pc.supplier_financing_rate_pct
+	if not pc.customer_product_ref:
+		pc.credit_days = prev.credit_days or 0
+	if prev.selected_combination:
+		pc.preferred_bom = prev.selected_combination
+
+	# A different processor or city means different processing and freight: don't carry those.
+	same_site = (prev.processor or "") == (pc.processor or "") and (prev.city or "") == (pc.city or "")
+
+	for table, fields in _COPY_TABLES.items():
+		if table in ("processing_lines", "delivery_lines") and not same_site:
+			continue
+		pc.set(table, [])
+		for row in prev.get(table) or []:
+			pc.append(table, {f: row.get(f) for f in fields})
+
+	pc.set("rate_lines", [])
+	for row in prev.rate_lines or []:
+		overridden = round(row.working_rate or 0, 2) != round(row.fetched_rate or 0, 2)
+		if overridden and (row.city or "") == (pc.city or ""):
+			pc.append("rate_lines", {f: row.get(f) for f in _RATE_LINE_FIELDS})
 
 
 def _get_previous_approved(product, customer_product, processor):
@@ -193,7 +256,7 @@ def _get_previous_approved(product, customer_product, processor):
 	results = frappe.get_all(
 		"Pricing Calculation",
 		filters=filters,
-		fields=["name", "preferred_bom", "production_days", "supplier_financing_rate_pct", "processor"],
+		fields=["name"],
 		order_by="modified desc",
 		limit=1,
 	)

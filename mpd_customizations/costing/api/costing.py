@@ -200,10 +200,10 @@ def approve_pricing_calculation(pricing_calculation_name: str):
 
 
 @frappe.whitelist()
-def reject_pricing_calculation(pricing_calculation_name: str):
+def reject_pricing_calculation(pricing_calculation_name: str, reason: str = ""):
 	if not set(frappe.get_roles()) & {"Costing Approver", "System Manager"}:
 		frappe.throw(_("Only Costing Approvers can reject."), frappe.PermissionError)
-	return _reject_pricing_calculation(pricing_calculation_name)
+	return _reject_pricing_calculation(pricing_calculation_name, reason)
 
 
 @frappe.whitelist()

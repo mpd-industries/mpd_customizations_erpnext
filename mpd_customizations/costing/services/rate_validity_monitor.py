@@ -1,18 +1,19 @@
 import frappe
-from frappe.utils import add_to_date, now_datetime
+from frappe.utils import add_days, today
 
 
 def run_rate_validity_check():
 	"""Daily job: notify Rate Managers about soon-to-expire material rates."""
 	config = frappe.get_single("Costing Configuration")
 	warning_days = config.rate_expiry_warning_days or 30
-	threshold = add_to_date(now_datetime(), days=warning_days)
+	threshold = add_days(today(), warning_days)
 
+	# Submitted rates only; Material Rate has no is_active flag.
 	expiring = frappe.get_all(
 		"Material Rate",
 		filters={
-			"is_active": 1,
-			"valid_to": ["between", [now_datetime(), threshold]],
+			"docstatus": 1,
+			"valid_to": ["between", [today(), threshold]],
 		},
 		fields=["name", "item", "city", "supplier", "valid_to"],
 	)
