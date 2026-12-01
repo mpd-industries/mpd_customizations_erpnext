@@ -33,7 +33,7 @@ class ManualRateSource(BaseRateSource):
 
 		records = frappe.get_all(
 			"Material Rate",
-			filters={"item": ["in", items], "city": ["in", cities], "docstatus": 1},
+			filters={"item": ["in", items], "docstatus": 1},
 			fields=[
 				"name",
 				"item",
@@ -53,7 +53,13 @@ class ManualRateSource(BaseRateSource):
 
 		grouped: Dict[Tuple[str, str], list] = defaultdict(list)
 		for r in records:
-			grouped[(r["item"], r["city"])].append(r)
+			if r["city"]:
+				if r["city"] in cities:
+					grouped[(r["item"], r["city"])].append(r)
+			else:
+				# No city: the rate holds wherever the item is costed.
+				for city in cities:
+					grouped[(r["item"], city)].append(r)
 
 		result = {}
 		for pair in pairs:

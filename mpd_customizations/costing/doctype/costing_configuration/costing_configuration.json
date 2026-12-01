@@ -8,6 +8,7 @@
   "section_break_rates",
   "supplier_financing_rate_pct",
   "credit_benefit_rate_pct",
+  "po_rate_validity_days",
   "customer_credit_rate_pct",
   "section_break_formulation",
   "auto_exclusion_threshold_pct",
@@ -87,11 +88,18 @@
    "fieldname": "rate_expiry_warning_days",
    "fieldtype": "Int",
    "label": "Rate Expiry Warning Days"
+  },
+  {
+   "fieldname": "po_rate_validity_days",
+   "fieldtype": "Int",
+   "label": "PO Rate Valid For (Days)",
+   "default": "90",
+   "description": "A submitted Purchase Order's price counts as a current rate for this many days after the order date, then as an expired one."
   }
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-02 11:00:00.000000",
+ "modified": "2026-12-02 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Costing Configuration",

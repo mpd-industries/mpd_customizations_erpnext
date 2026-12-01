@@ -6,13 +6,10 @@ OPEN_MODES = ("Draft", "Ready for Working", "Ready to Quote")
 
 
 def on_material_rate_submit(doc, method=None):
-	calcs = set(
-		frappe.get_all(
-			"Costing Rate Line",
-			filters={"parenttype": "Pricing Calculation", "item": doc.item, "city": doc.city},
-			pluck="parent",
-		)
-	)
+	filters = {"parenttype": "Pricing Calculation", "item": doc.item}
+	if doc.city:  # a city-less rate applies to every city
+		filters["city"] = doc.city
+	calcs = set(frappe.get_all("Costing Rate Line", filters=filters, pluck="parent"))
 	if doc.pricing_calculation:
 		calcs.add(doc.pricing_calculation)
 	_enqueue_open(calcs)

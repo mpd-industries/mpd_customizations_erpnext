@@ -94,8 +94,6 @@ def _get_data(filters):
 
 	if filters.get("item"):
 		db_filters["item"] = filters["item"]
-	if filters.get("city"):
-		db_filters["city"] = filters["city"]
 	if filters.get("supplier"):
 		db_filters["supplier"] = filters["supplier"]
 	if filters.get("from_date"):
@@ -143,6 +141,10 @@ def _get_data(filters):
 		# Apply status filter
 		status_filter = filters.get("status")
 		if status_filter and status_filter != "All" and status != status_filter:
+			continue
+
+		# A rate without a city holds in every city.
+		if filters.get("city") and r.city and r.city != filters["city"]:
 			continue
 
 		row = dict(r)

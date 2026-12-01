@@ -2,8 +2,9 @@
 
 Each raw material is priced, in order of preference, at:
 
-1. its cheapest Material Rate valid today (60-day credit equivalent),
-2. else the last price paid on a purchase invoice,
+1. the cheaper (at 60-day credit) of its cheapest valid Material Rate and its latest Purchase Order
+   still inside the PO validity window (Costing Configuration, default 90 days),
+2. else the latest of: the last price paid on a purchase invoice, the last Purchase Order price,
 3. else its most recent expired Material Rate,
 4. else, if it is an intermediate with its own active BOM, that BOM's RMC,
 5. else nothing: the product's RMC is then understated and the row says which RMs were missing.
@@ -18,14 +19,17 @@ BOM's RMC also goes to the "RMC" price list as an Item Price per product.
 from collections import defaultdict
 
 import frappe
-from frappe.utils import flt, get_first_day, getdate, now_datetime, today
+from frappe.utils import add_days, flt, get_first_day, getdate, now_datetime, today
 
 from mpd_customizations.costing.services import rm_insights
+from mpd_customizations.costing.services.config import get_config
+from mpd_customizations.costing.services.cost_calculator import compute_equalized_rate
 
 PRICE_LIST = "RMC"
 SOURCE_LABELS = {
 	"material_rate": "Material Rate",
 	"purchase": "Last purchase",
+	"purchase_order": "Purchase Order",
 	"expired": "Expired Material Rate",
 	"formulation": "Own formulation",
 	"missing": "Missing",
@@ -96,6 +100,16 @@ def compute() -> list[dict]:
 	bom_by_name = {b.name: b for b in boms}
 
 	memo = {}
+	config = get_config()
+	po_cutoff = getdate(add_days(today(), -config.po_rate_validity_days))
+
+	def po_rate(lo):
+		return compute_equalized_rate(
+			flt(lo["rate"]),
+			lo.get("credit_days") or 0,
+			config.supplier_financing_rate_pct,
+			config.credit_benefit_rate_pct,
+		)
 
 	def bom_cost(bom_name, trail=()):
 		"""(rmc per unit, gross, breakdown) of one BOM; intermediates priced through their own BOM."""
@@ -128,11 +142,21 @@ def compute() -> list[dict]:
 	def rate_for(item, trail):
 		s = summary.get(item) or {}
 		mr = s.get("material_rate")
+		lo = s.get("last_order")
+		current = []
 		if mr and mr.get("freshness") == "Current":
-			return flt(mr["rate_60d_equivalent"] or mr["delivered_rate"]), "material_rate", mr["name"]
+			current.append(
+				(flt(mr["rate_60d_equivalent"] or mr["delivered_rate"]), "material_rate", mr["name"])
+			)
+		if lo and getdate(lo["date"]) >= po_cutoff:
+			current.append((po_rate(lo), "purchase_order", lo["order"]))
+		if current:
+			return min(current, key=lambda c: c[0])
 		lp = s.get("last_purchase")
-		if lp:
+		if lp and (not lo or getdate(lp["date"]) >= getdate(lo["date"])):
 			return flt(lp["rate"]), "purchase", lp["invoice"]
+		if lo:
+			return po_rate(lo), "purchase_order", lo["order"]
 		if mr:
 			return flt(mr["rate_60d_equivalent"] or mr["delivered_rate"]), "expired", mr["name"]
 		own = default_bom.get(item)
@@ -162,6 +186,7 @@ def compute() -> list[dict]:
 				"process_loss_pct": flt(b.process_loss_percentage),
 				"rates_material_rate": counts["material_rate"],
 				"rates_purchase": counts["purchase"],
+				"rates_purchase_order": counts["purchase_order"],
 				"rates_expired": counts["expired"],
 				"rates_formulation": counts["formulation"],
 				"rates_missing": counts["missing"],

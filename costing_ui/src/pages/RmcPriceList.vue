@@ -76,6 +76,7 @@ function toggle(key) {
 const SOURCE = {
 	material_rate: { label: __("Material Rate"), theme: "green" },
 	purchase: { label: __("Last paid"), theme: "blue" },
+	purchase_order: { label: __("Purchase order"), theme: "blue" },
 	expired: { label: __("Expired rate"), theme: "amber" },
 	formulation: { label: __("Own formulation"), theme: "violet" },
 	missing: { label: __("Missing"), theme: "red" },
@@ -86,7 +87,7 @@ function openReport() {
 }
 function openSource(line) {
 	if (!line.ref) return;
-	const dt = { material_rate: "Material Rate", expired: "Material Rate", purchase: "Purchase Invoice", formulation: "BOM" }[line.source];
+	const dt = { material_rate: "Material Rate", expired: "Material Rate", purchase: "Purchase Invoice", purchase_order: "Purchase Order", formulation: "BOM" }[line.source];
 	if (dt) openDoc(dt, line.ref);
 }
 </script>
@@ -101,7 +102,7 @@ function openSource(line) {
 			<div>
 				<h1 class="text-2xl font-semibold text-ink-gray-9">{{ __("RMC price list") }}</h1>
 				<p class="max-w-3xl text-base text-ink-gray-5">
-					{{ __("Raw material cost of every product, priced each month at the latest rates. A new list is made on the 1st.") }}
+					{{ __("Raw material cost of every product, priced each month at the latest rates: Material Rates, purchase orders and invoices. A new list is made on the 1st.") }}
 				</p>
 			</div>
 			<div class="flex flex-wrap items-center gap-2">
@@ -209,6 +210,7 @@ function openSource(line) {
 									<td class="px-3 py-2">
 										<div class="flex flex-wrap items-center gap-1">
 											<Badge v-if="r.rates_material_rate" theme="green" size="sm" :label="__('{0} quoted', [r.rates_material_rate])" />
+											<Badge v-if="r.rates_purchase_order" theme="blue" size="sm" :label="__('{0} PO', [r.rates_purchase_order])" />
 											<Badge v-if="r.rates_purchase" theme="blue" size="sm" :label="__('{0} last paid', [r.rates_purchase])" />
 											<Badge v-if="r.rates_expired" theme="amber" size="sm" :label="__('{0} expired', [r.rates_expired])" />
 											<Badge v-if="r.rates_formulation" theme="violet" size="sm" :label="__('{0} own BOM', [r.rates_formulation])" />

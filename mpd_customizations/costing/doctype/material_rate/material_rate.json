@@ -74,7 +74,7 @@
    "in_standard_filter": 1,
    "label": "City",
    "options": "City",
-   "reqd": 1
+   "description": "Leave empty if this rate holds for every city."
   },
   {
    "fieldname": "section_break_rate",
@@ -216,7 +216,7 @@
  ],
  "is_submittable": 1,
  "links": [],
- "modified": "2026-12-01 19:12:29.450707",
+ "modified": "2026-12-02 14:00:00.000000",
  "modified_by": "Administrator",
  "module": "Costing",
  "name": "Material Rate",

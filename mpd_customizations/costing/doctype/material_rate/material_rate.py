@@ -59,7 +59,8 @@ class MaterialRate(Document):
 		filters = {
 			"item": self.item,
 			"supplier": self.supplier,
-			"city": self.city,
+			# A city-less rate is its own key: it replaces the supplier's other city-less rates.
+			"city": self.city or ["is", "not set"],
 			"docstatus": 1,
 			"name": ["!=", self.name or ""],
 		}
@@ -87,17 +88,14 @@ class MaterialRate(Document):
 
 
 def _clear_stale_pending_drafts(doc):
-	# Clear other pending-request drafts for same item+city
-	if frappe.db.has_column("Material Rate", "requested_on"):
-		frappe.db.delete(
-			"Material Rate",
-			{
-				"item": doc.item,
-				"city": doc.city,
-				"docstatus": 0,
-				"requested_on": ["is", "set"],
-				"name": ["!=", doc.name],
-			},
-		)
-
-	# Notification and re-evaluation are handled by on_material_rate_submitted in api/costing.py
+	"""A submitted rate answers the pending requests for its item: in its city, or everywhere if it has none."""
+	filters = {
+		"item": doc.item,
+		"docstatus": 0,
+		"requested_on": ["is", "set"],
+		"name": ["!=", doc.name],
+	}
+	if doc.city:
+		filters["city"] = doc.city
+	frappe.db.delete("Material Rate", filters)
+	# Re-costing open calculations is costing/services/rate_arrival.py, wired in hooks.py.

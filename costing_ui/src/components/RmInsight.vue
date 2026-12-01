@@ -60,7 +60,7 @@ const trend = computed(() => {
 	if (!data.value) return [];
 	const rows = new Map();
 	const row = (d) => {
-		if (!rows.has(d)) rows.set(d, { date: d, paid: null, paidN: 0, quoted: null, quoted60: null, supplier: "" });
+		if (!rows.has(d)) rows.set(d, { date: d, paid: null, paidN: 0, ordered: null, orderedN: 0, quoted: null, quoted60: null, supplier: "" });
 		return rows.get(d);
 	};
 	for (const p of data.value.purchases) {
@@ -68,6 +68,12 @@ const trend = computed(() => {
 		r.paid = (r.paid * r.paidN + p.rate) / (r.paidN + 1);
 		r.paidN += 1;
 		r.supplier = p.supplier_name || p.supplier;
+	}
+	for (const o of data.value.orders || []) {
+		const r = row(o.date);
+		r.ordered = (r.ordered * r.orderedN + o.rate) / (r.orderedN + 1);
+		r.orderedN += 1;
+		r.supplier = r.supplier || o.supplier_name || o.supplier;
 	}
 	const today = new Date().toISOString().slice(0, 10);
 	for (const m of data.value.material_rates) {
@@ -80,18 +86,20 @@ const trend = computed(() => {
 	}
 	return [...rows.values()]
 		.sort((a, b) => (a.date < b.date ? -1 : 1))
-		.map(({ paidN, ...r }) => r);
+		.map(({ paidN, orderedN, ...r }) => r);
 });
 const hasTrend = computed(() => trend.value.length > 1);
 
 const series = {
 	paid: { label: __("Paid (purchase invoice)"), showDataPoints: true },
+	ordered: { label: __("Ordered (purchase order)"), showDataPoints: true, dashed: true },
 	quoted: { label: __("Quoted (Material Rate)") },
 	quoted60: { label: __("Quoted at 60-day credit"), dashed: true },
 };
 
 const tabs = computed(() => [
 	{ value: "purchases", label: __("Purchases ({0})", [data.value?.purchases.length || 0]) },
+	{ value: "orders", label: __("Orders ({0})", [data.value?.orders?.length || 0]) },
 	{ value: "rates", label: __("Quotes ({0})", [data.value?.material_rates.length || 0]) },
 	{ value: "suppliers", label: __("Suppliers ({0})", [data.value?.suppliers.length || 0]) },
 	{ value: "used", label: __("Used in ({0})", [data.value?.where_used.length || 0]) },
@@ -109,14 +117,14 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 		<ErrorMessage v-else-if="error" :message="error" />
 		<div v-else-if="data" class="flex flex-col gap-5">
 			<!-- The numbers that matter, at a glance -->
-			<div class="grid grid-cols-2 gap-3 md:grid-cols-5">
+			<div class="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
 				<div class="rounded-lg bg-surface-gray-1 p-3">
 					<div class="flex items-center justify-between text-xs text-ink-gray-5">
 						{{ __("Quoted rate") }} <StatusBadge :status="mrState" />
 					</div>
 					<div class="mt-1 text-lg font-semibold tabular-nums text-ink-gray-9">{{ mr ? money(mr.delivered_rate) : "—" }}</div>
 					<div class="truncate text-xs text-ink-gray-5">
-						<template v-if="mr">{{ mr.supplier }} · {{ mr.valid_to ? __("till {0}", [date(mr.valid_to)]) : __("open-ended") }}</template>
+						<template v-if="mr">{{ mr.supplier }}{{ mr.city ? "" : ` · ${__("every city")}` }} · {{ mr.valid_to ? __("till {0}", [date(mr.valid_to)]) : __("open-ended") }}</template>
 						<template v-else>{{ __("No Material Rate") }}{{ city ? ` · ${city}` : "" }}</template>
 					</div>
 				</div>
@@ -126,6 +134,14 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 					<div class="truncate text-xs text-ink-gray-5">
 						<template v-if="s.last_purchase">{{ s.last_purchase.supplier }} · {{ date(s.last_purchase.date) }}</template>
 						<template v-else>{{ __("Never bought") }}</template>
+					</div>
+				</div>
+				<div class="rounded-lg bg-surface-gray-1 p-3">
+					<div class="text-xs text-ink-gray-5">{{ __("Last ordered") }}</div>
+					<div class="mt-1 text-lg font-semibold tabular-nums text-ink-gray-9">{{ s.last_order ? money(s.last_order.rate) : "—" }}</div>
+					<div class="truncate text-xs text-ink-gray-5">
+						<template v-if="s.last_order">{{ s.last_order.supplier }} · {{ date(s.last_order.date) }} · {{ __("{0}d credit", [s.last_order.credit_days]) }}</template>
+						<template v-else>{{ __("No purchase order") }}</template>
 					</div>
 				</div>
 				<div class="rounded-lg bg-surface-gray-1 p-3">
@@ -143,7 +159,7 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 					</div>
 					<div class="text-xs text-ink-gray-5">{{ pct(s.change_90d_pct, { sign: true }) }} {{ __("in 90 days") }}</div>
 				</div>
-				<div class="col-span-2 rounded-lg bg-surface-gray-1 p-3 md:col-span-1">
+				<div class="rounded-lg bg-surface-gray-1 p-3">
 					<div class="text-xs text-ink-gray-5">{{ __("In stock") }}</div>
 					<div class="mt-1 text-lg font-semibold tabular-nums text-ink-gray-9">{{ qty(stock.total, uom) }}</div>
 					<div class="text-xs text-ink-gray-5">{{ __("{0} projected", [qty(s.stock_projected, uom)]) }}</div>
@@ -157,7 +173,7 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 					:subtitle="__('What we paid against what suppliers quoted')"
 					:data="trend"
 					x="date"
-					:y="['paid', 'quoted', 'quoted60']"
+					:y="['paid', 'ordered', 'quoted', 'quoted60']"
 					:series-config="series"
 					:tooltip-columns="[{ name: 'supplier', label: __('Supplier') }]"
 					connect-nulls
@@ -227,6 +243,34 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 					</table>
 				</div>
 
+				<div v-else-if="tab === 'orders'" class="overflow-x-auto">
+					<p v-if="!data.orders?.length" class="text-sm text-ink-gray-5">{{ __("No purchase orders in this period.") }}</p>
+					<table v-else class="w-full text-sm">
+						<thead class="text-left text-xs text-ink-gray-5">
+							<tr>
+								<th class="py-1.5 pr-3 font-normal">{{ __("Date") }}</th>
+								<th class="py-1.5 pr-3 font-normal">{{ __("Supplier") }}</th>
+								<th class="py-1.5 pr-3 text-right font-normal">{{ __("Qty") }}</th>
+								<th class="py-1.5 pr-3 text-right font-normal">{{ __("Credit") }}</th>
+								<th class="py-1.5 pr-3 text-right font-normal">{{ __("Rate") }}</th>
+								<th class="py-1.5 font-normal">{{ __("Order") }}</th>
+							</tr>
+						</thead>
+						<tbody class="divide-y divide-outline-gray-1">
+							<tr v-for="o in [...data.orders].reverse().slice(0, 25)" :key="o.order + o.date + o.rate">
+								<td class="py-1.5 pr-3 whitespace-nowrap">{{ date(o.date) }}</td>
+								<td class="py-1.5 pr-3">{{ o.supplier_name || o.supplier }}</td>
+								<td class="py-1.5 pr-3 text-right tabular-nums">{{ qty(o.qty, uom) }}</td>
+								<td class="py-1.5 pr-3 text-right tabular-nums text-ink-gray-6">{{ __("{0}d", [o.credit_days]) }}</td>
+								<td class="py-1.5 pr-3 text-right font-medium tabular-nums">{{ money(o.rate) }}</td>
+								<td class="py-1.5">
+									<button type="button" class="text-ink-gray-6 underline-offset-2 hover:underline" @click="openDoc('Purchase Order', o.order)">{{ o.order }}</button>
+								</td>
+							</tr>
+						</tbody>
+					</table>
+				</div>
+
 				<div v-else-if="tab === 'rates'" class="overflow-x-auto">
 					<p v-if="!data.material_rates.length" class="text-sm text-ink-gray-5">{{ __("No submitted Material Rates in this period.") }}</p>
 					<table v-else class="w-full text-sm">
@@ -244,7 +288,7 @@ const stock = computed(() => data.value?.stock || { warehouses: [], total: 0 });
 							<tr v-for="m in [...data.material_rates].reverse()" :key="m.name" class="cursor-pointer hover:bg-surface-gray-1" @click="openDoc('Material Rate', m.name)">
 								<td class="py-1.5 pr-3 whitespace-nowrap">{{ date(m.valid_from) }} – {{ m.valid_to ? date(m.valid_to) : "…" }}</td>
 								<td class="py-1.5 pr-3">{{ m.supplier }}</td>
-								<td class="py-1.5 pr-3 text-ink-gray-6">{{ m.city }}</td>
+								<td class="py-1.5 pr-3 text-ink-gray-6">{{ m.city || __("Every city") }}</td>
 								<td class="py-1.5 pr-3 text-right tabular-nums text-ink-gray-6">{{ __("{0}d", [m.credit_days || 0]) }}</td>
 								<td class="py-1.5 pr-3 text-right font-medium tabular-nums">{{ money(m.delivered_rate) }}</td>
 								<td class="py-1.5 text-right tabular-nums text-ink-gray-6">{{ money(m.rate_60d_equivalent) }}</td>

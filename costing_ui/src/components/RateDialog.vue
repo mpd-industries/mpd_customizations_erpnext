@@ -18,7 +18,7 @@ const props = defineProps({
 });
 const emit = defineEmits(["saved"]);
 
-const form = reactive({ supplier: "", rate: null, credit_days: 30, valid_from: "", valid_to: "", notes: "" });
+const form = reactive({ supplier: "", rate: null, credit_days: 30, valid_from: "", valid_to: "", notes: "", everyCity: false });
 const saving = ref(false);
 const error = ref(null);
 
@@ -37,6 +37,7 @@ watch(open, (o) => {
 		valid_from: new Date().toISOString().slice(0, 10),
 		valid_to: monthEnd(),
 		notes: "",
+		everyCity: !props.city,
 	});
 });
 
@@ -54,7 +55,7 @@ async function save() {
 	error.value = null;
 	try {
 		const res = await call("add_material_rate", {
-			data: { item: props.item, city: props.city, ...form },
+			data: { item: props.item, ...form, city: form.everyCity ? null : props.city },
 			submit: props.canSubmit ? 1 : 0,
 		});
 		open.value = false;
@@ -72,7 +73,13 @@ const cls = "h-8 w-full rounded border-outline-gray-2 bg-surface-base px-2 text-
 <template>
 	<Dialog v-model:open="open" :title="__('Add a rate for {0}', [label || item])" size="lg">
 		<div class="flex flex-col gap-3 text-sm">
-			<p class="text-ink-gray-5">{{ __("All-in delivered to {0}, per {1}.", [city, uom]) }}</p>
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<p class="text-ink-gray-5">{{ __("All-in delivered price, per {0}.", [uom]) }}</p>
+				<div v-if="city" class="flex overflow-hidden rounded-md border border-outline-gray-2 text-xs">
+					<button type="button" class="px-2 py-1" :class="!form.everyCity ? 'bg-surface-gray-3 font-medium' : ''" @click="form.everyCity = false">{{ __("Only {0}", [city]) }}</button>
+					<button type="button" class="px-2 py-1" :class="form.everyCity ? 'bg-surface-gray-3 font-medium' : ''" @click="form.everyCity = true">{{ __("Every city") }}</button>
+				</div>
+			</div>
 			<button
 				v-if="lastPurchase"
 				type="button"

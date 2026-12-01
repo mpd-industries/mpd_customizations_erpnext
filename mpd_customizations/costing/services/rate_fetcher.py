@@ -91,6 +91,7 @@ class RateFetcher:
 			existing.fetched_supplier_credit_days = opt.supplier_credit_days
 			existing.rate_freshness = opt.rate_freshness
 			existing.supplier = opt.supplier
+			existing.rate_source_type = opt.rate_source_type if opt.rate_source_ref else None
 			existing.rate_source_ref = opt.rate_source_ref
 			existing.city = city
 			existing.last_working_rate = opt.prev_rate
@@ -115,6 +116,7 @@ class RateFetcher:
 					"item": item_code,
 					"city": city,
 					"supplier": opt.supplier,
+					"rate_source_type": opt.rate_source_type if opt.rate_source_ref else None,
 					"rate_source_ref": opt.rate_source_ref,
 					"fetched_rate": eq_rate,
 					"fetched_supplier_credit_days": opt.supplier_credit_days,

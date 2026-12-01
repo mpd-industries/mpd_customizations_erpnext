@@ -64,6 +64,7 @@ python -m unittest \
   mpd_customizations.costing.tests.test_manual_rate_source \
   mpd_customizations.costing.tests.test_rate_fetcher \
   mpd_customizations.costing.tests.test_workbench \
+  mpd_customizations.costing.tests.test_purchase_order_rate_source \
   mpd_customizations.xfloor_costing.tests.test_pl_engine \
   mpd_customizations.mpd_base.tests.test_dedup_hsn \
   mpd_customizations.drive.tests.test_permissions \
@@ -141,7 +142,7 @@ Where costings are made and worked, by the people who decide the margin: the pag
 
 The island calls only `costing/api/workbench.py`. Each edit is one `update_worksheet` call that saves, re-costs and returns the whole worksheet. Raw-material context comes from `costing/services/rm_insights.py`: Material Rates and purchase invoice prices, both per stock UOM, plus `Bin` stock and BOM usage, batched for any number of items.
 
-Costing rates still come only from submitted Material Rates. Purchase invoice prices are shown beside them and can be used as a rate in one click, which records an override with the invoice as the reason. A missing rate or freight can be added from the worksheet: a Rate Manager's entry is submitted at once; anyone else's is saved as a draft.
+Costing rates come from two sources (`costing/services/sources/`), compared at 60-day credit with the cheapest current one winning: submitted Material Rates, and submitted Purchase Orders. A supplier's latest PO counts as a current rate for **PO Rate Valid For (Days)** after its order date (Costing Configuration, default 90), then as an expired one; its credit days come from the PO's payment schedule. A Material Rate's city is optional: one without a city holds in every city. Purchase invoice prices are shown beside them and can be used as a rate in one click, which records an override with the invoice as the reason. A missing rate or freight can be added from the worksheet: a Rate Manager's entry is submitted at once; anyone else's is saved as a draft.
 
 The Pricing Request and Pricing Calculation forms remain; for Costing Approvers they have an **Open in Workbench** button and their list views start new costings in the workbench. Drafts can be deleted: deleting a request deletes its draft calculation, and deleting a calculation removes its pending rate requests and clears links to it. Approved (submitted) costings must be cancelled first.
 
@@ -165,7 +166,7 @@ Creating a Pricing Request (product or approved Customer Product, processor, sol
 
 Approval goes through one path, `costing/services/pricing_workflow.py`, whichever screen calls it: submitting for approval needs a selected formulation with no missing rate; approving submits the calculation and its request and upserts an Item Price on the Standard Costed price list; rejecting records a reason on both documents.
 
-Material Rate is one submitted quote per item, supplier, and city. Overlapping submitted rates for the same key are truncated on submit. Processing Charge resolves processor plus item first, then processor plus item group. Cities on Address are mirrored into the City master by `costing/services/city_sync.py`.
+Material Rate is one submitted quote per item, supplier, and city (or no city, for every city). Overlapping submitted rates for the same key are truncated on submit. Processing Charge resolves processor plus item first, then processor plus item group. Cities on Address are mirrored into the City master by `costing/services/city_sync.py`.
 
 Roles: Costing User, Costing Approver, Rate Manager, Costing Sales, R&D Manager, Dispatch Manager. Only Costing Approver or System Manager can approve or reject.
 
@@ -173,7 +174,7 @@ A daily job emails Rate Managers about submitted Material Rates expiring soon (`
 
 ### RMC price list
 
-On the 1st of each month `costing/services/rmc_price_list.py` prices every active BOM at the latest rates and saves an **RMC Price List** (`RMC-YYYY-MM`, one row per BOM, the product's default BOM flagged). Each raw material is priced at its cheapest valid Material Rate (60-day credit), else the last price paid on a purchase invoice, else its last expired Material Rate, else, for an intermediate, its own default BOM's RMC. RMC = raw materials × (1 + process loss); scrap credits are not deducted. Each row records how many rates came from each source, which raw materials had none, the change against last month, and a warning when a BOM's input weight is more than 5× its output (a formulation typed as percentages under a BOM quantity of 1). The default BOM's RMC is kept as an Item Price on the `RMC` price list, except for rows with a warning. See it at `/app/costing/rmc`, or export it with the **RMC Price List** report; **Re-price now** rebuilds the current month.
+On the 1st of each month `costing/services/rmc_price_list.py` prices every active BOM at the latest rates and saves an **RMC Price List** (`RMC-YYYY-MM`, one row per BOM, the product's default BOM flagged). Each raw material is priced at the cheaper (at 60-day credit) of its cheapest valid Material Rate and its latest Purchase Order still inside the PO validity window, else the more recent of its last purchase invoice and last PO price, else its last expired Material Rate, else, for an intermediate, its own default BOM's RMC. RMC = raw materials × (1 + process loss); scrap credits are not deducted. Each row records how many rates came from each source, which raw materials had none, the change against last month, and a warning when a BOM's input weight is more than 5× its output (a formulation typed as percentages under a BOM quantity of 1). The default BOM's RMC is kept as an Item Price on the `RMC` price list, except for rows with a warning. See it at `/app/costing/rmc`, or export it with the **RMC Price List** report; **Re-price now** rebuilds the current month.
 
 ## Asset organizer
 

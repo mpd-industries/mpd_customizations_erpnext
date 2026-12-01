@@ -99,13 +99,57 @@ def purchase_history(items: list[str], since=None) -> list[dict]:
 	return rows
 
 
+def purchase_order_history(items: list[str], since=None) -> list[dict]:
+	"""Submitted purchase order lines, priced per stock UOM, oldest first.
+
+	`credit_days` is the PO's last payment due date less its order date: what the supplier gave.
+	"""
+	if not items:
+		return []
+	po = frappe.qb.DocType("Purchase Order")
+	poi = frappe.qb.DocType("Purchase Order Item")
+	query = (
+		frappe.qb.from_(poi)
+		.join(po)
+		.on(po.name == poi.parent)
+		.where((po.docstatus == 1) & (poi.item_code.isin(items)) & (poi.base_net_rate > 0))
+		.select(
+			poi.item_code.as_("item"),
+			po.transaction_date.as_("date"),
+			po.supplier,
+			po.supplier_name,
+			po.name.as_("order"),
+			poi.base_net_rate,
+			poi.conversion_factor,
+			poi.stock_qty,
+		)
+		.orderby(po.transaction_date)
+	)
+	if since:
+		query = query.where(po.transaction_date >= getdate(since))
+	rows = query.run(as_dict=True)
+	due = {}
+	if rows:
+		for d in frappe.get_all(
+			"Payment Schedule",
+			filters={"parenttype": "Purchase Order", "parent": ["in", list({r.order for r in rows})]},
+			fields=["parent", "due_date"],
+		):
+			if d.due_date and (d.parent not in due or d.due_date > due[d.parent]):
+				due[d.parent] = d.due_date
+	for r in rows:
+		r["rate"] = flt(r.pop("base_net_rate")) / (flt(r.pop("conversion_factor")) or 1.0)
+		r["qty"] = flt(r.pop("stock_qty"))
+		last_due = due.get(r["order"])
+		r["credit_days"] = max((getdate(last_due) - getdate(r["date"])).days, 0) if last_due else 0
+	return rows
+
+
 def material_rate_history(items: list[str], city=None, since=None) -> list[dict]:
 	"""Submitted Material Rates, priced per stock UOM, oldest first."""
 	if not items:
 		return []
 	filters = {"docstatus": 1, "item": ["in", items]}
-	if city:
-		filters["city"] = city
 	rows = frappe.get_all(
 		"Material Rate",
 		filters=filters,
@@ -123,6 +167,9 @@ def material_rate_history(items: list[str], city=None, since=None) -> list[dict]
 		],
 		order_by="valid_from asc",
 	)
+	if city:
+		# A rate without a city holds in every city.
+		rows = [r for r in rows if not r.city or r.city == city]
 	if since:
 		# Keep a rate that started earlier but was still valid in the window.
 		start = getdate(since)
@@ -208,9 +255,9 @@ def where_used(item: str) -> list[dict]:
 	return rows
 
 
-def _price_points(purchases: list[dict], rates: list[dict]) -> list[tuple]:
-	"""One date-ordered price series: purchase prices and the delivered rate each Material Rate started at."""
-	points = [(getdate(p["date"]), p["rate"]) for p in purchases]
+def _price_points(purchases: list[dict], rates: list[dict], orders: list[dict] | None = None) -> list[tuple]:
+	"""One date-ordered price series: invoice and order prices, and the rate each Material Rate started at."""
+	points = [(getdate(p["date"]), p["rate"]) for p in purchases + (orders or [])]
 	points += [(getdate(r["valid_from"]), r["delivered_rate"]) for r in rates if r["delivered_rate"]]
 	return sorted(points)
 
@@ -237,7 +284,7 @@ def _change_pct(points: list[tuple], days: int):
 def _current_rate(rates: list[dict], city=None) -> dict | None:
 	"""The cheapest Material Rate valid today, else the latest expired one: the source's rule."""
 	day = getdate(today())
-	scoped = [r for r in rates if not city or r["city"] == city]
+	scoped = [r for r in rates if not city or not r["city"] or r["city"] == city]
 	current = [
 		r
 		for r in scoped
@@ -297,6 +344,9 @@ def rm_summary(items: list[str], city=None) -> dict:
 	rates = defaultdict(list)
 	for r in material_rate_history(items, since=since):
 		rates[r["item"]].append(r)
+	orders = defaultdict(list)
+	for o in purchase_order_history(items, since):
+		orders[o["item"]].append(o)
 	stock = stock_by_warehouse(items)
 	cutoff_90 = getdate(add_days(today(), -90))
 
@@ -304,7 +354,9 @@ def rm_summary(items: list[str], city=None) -> dict:
 	for item in items:
 		ps = purchases.get(item, [])
 		rs = rates.get(item, [])
-		points = _price_points(ps, [r for r in rs if not city or r["city"] == city])
+		os_ = orders.get(item, [])
+		points = _price_points(ps, [r for r in rs if not city or not r["city"] or r["city"] == city], os_)
+		last_order = os_[-1] if os_ else None
 		recent = [p for p in ps if getdate(p["date"]) >= cutoff_90]
 		recent_qty = sum(p["qty"] for p in recent)
 		last = ps[-1] if ps else None
@@ -319,6 +371,16 @@ def rm_summary(items: list[str], city=None) -> dict:
 				"invoice": last["invoice"],
 			}
 			if last
+			else None,
+			"last_order": {
+				"rate": last_order["rate"],
+				"date": str(last_order["date"]),
+				"supplier": last_order["supplier_name"] or last_order["supplier"],
+				"supplier_id": last_order["supplier"],
+				"order": last_order["order"],
+				"credit_days": last_order["credit_days"],
+			}
+			if last_order
 			else None,
 			# Quantity-weighted, so one small top-up doesn't swing it.
 			"avg_purchase_90d": (sum(p["rate"] * p["qty"] for p in recent) / recent_qty)
@@ -338,6 +400,7 @@ def rm_detail(item: str, city=None, from_date=None) -> dict:
 	since = from_date or add_months(today(), -24)
 	purchases = purchase_history([item], since)
 	rates = material_rate_history([item], city=city, since=since)
+	orders = purchase_order_history([item], since)
 	summary = rm_summary([item], city).get(item, {})
 	suppliers = defaultdict(lambda: {"qty": 0.0, "value": 0.0, "last_date": None, "invoices": 0})
 	for p in purchases:
@@ -349,6 +412,7 @@ def rm_detail(item: str, city=None, from_date=None) -> dict:
 	return {
 		"summary": summary,
 		"purchases": [{**p, "date": str(p["date"])} for p in purchases],
+		"orders": [{**o, "date": str(o["date"])} for o in orders],
 		"material_rates": [
 			{**_rate_view(r), "valid_from": str(r["valid_from"]), "valid_to": str(r["valid_to"] or "")}
 			for r in rates

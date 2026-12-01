@@ -81,6 +81,7 @@ function setRate(r, value) {
 									<span class="flex flex-wrap items-center gap-1.5 text-xs text-ink-gray-5">
 										<StatusBadge :status="r.state" />
 										<span>{{ r.rl.supplier || __("no supplier") }}</span>
+										<span v-if="r.rl.rate_source_type === 'Purchase Order'" class="rounded bg-surface-blue-2 px-1 text-ink-blue-7">{{ __("PO") }} {{ r.rl.rate_source_ref }}</span>
 										<span v-if="r.rl.rate_valid_to">· {{ __("till {0}", [date(r.rl.rate_valid_to)]) }}</span>
 										<span v-if="r.rl.quote_count > 1">· {{ __("{0} live quotes", [r.rl.quote_count]) }}</span>
 									</span>

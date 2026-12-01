@@ -14,6 +14,7 @@ class CostingConfig:
 	default_valid_to: str
 	default_valid_to_days: int
 	rate_expiry_warning_days: int
+	po_rate_validity_days: int = 90
 
 
 def get_config() -> CostingConfig:
@@ -31,6 +32,7 @@ def get_config() -> CostingConfig:
 		default_valid_to=doc.default_valid_to or "End of Month",
 		default_valid_to_days=doc.default_valid_to_days or 30,
 		rate_expiry_warning_days=doc.rate_expiry_warning_days or 30,
+		po_rate_validity_days=doc.get("po_rate_validity_days") or 90,
 	)
 	frappe.local.costing_config = config
 	return config

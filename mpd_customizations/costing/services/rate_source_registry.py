@@ -37,7 +37,13 @@ class RateSourceRegistry:
 				)
 				continue
 
-			options.sort(key=lambda o: (_FRESHNESS_ORDER.get(o.rate_freshness, 9), o.delivered_rate))
+			# Freshest first, then cheapest at 60-day credit: sources give different credit terms.
+			options.sort(
+				key=lambda o: (
+					_FRESHNESS_ORDER.get(o.rate_freshness, 9),
+					o.rate_60d_equivalent or o.delivered_rate,
+				)
+			)
 			result[pair] = options[0]
 
 		return result
@@ -45,5 +51,8 @@ class RateSourceRegistry:
 
 def get_default_registry() -> RateSourceRegistry:
 	from mpd_customizations.costing.services.sources.manual_rate_source import ManualRateSource
+	from mpd_customizations.costing.services.sources.purchase_order_rate_source import (
+		PurchaseOrderRateSource,
+	)
 
-	return RateSourceRegistry([ManualRateSource()])
+	return RateSourceRegistry([ManualRateSource(), PurchaseOrderRateSource()])

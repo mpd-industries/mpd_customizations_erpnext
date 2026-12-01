@@ -697,6 +697,7 @@ def _worksheet(doc):
 				"item": rl.item,
 				"supplier": rl.supplier,
 				"rate_source_ref": rl.rate_source_ref,
+				"rate_source_type": rl.get("rate_source_type") or "Material Rate",
 				"fetched_rate": flt(rl.fetched_rate),
 				"working_rate": flt(rl.working_rate),
 				"fetched_credit_days": cint(rl.fetched_supplier_credit_days),
@@ -977,14 +978,13 @@ def add_material_rate(data, submit: int = 0):
 	"""Records a supplier rate from the workbench. Fills the costing's pending request if there is one."""
 	_check_workbench_access()
 	data = frappe.parse_json(data)
-	item, city = data.get("item"), data.get("city")
-	if not item or not city:
-		frappe.throw(_("Item and city are required."))
-	pending = frappe.db.get_value(
-		"Material Rate",
-		{"item": item, "city": city, "docstatus": 0, "requested_on": ["is", "set"]},
-		"name",
-	)
+	item, city = data.get("item"), data.get("city") or None
+	if not item:
+		frappe.throw(_("Item is required."))
+	pending_filters = {"item": item, "docstatus": 0, "requested_on": ["is", "set"]}
+	if city:
+		pending_filters["city"] = city
+	pending = frappe.db.get_value("Material Rate", pending_filters, "name")
 	mr = frappe.get_doc("Material Rate", pending) if pending else frappe.new_doc("Material Rate")
 	mr.update(
 		{

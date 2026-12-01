@@ -106,3 +106,19 @@ class TestManualRateSource(unittest.TestCase):
 		self.assertEqual(call_count[0], 1)
 		self.assertIn(("MAT-001", "Indore"), result)
 		self.assertIn(("MAT-002", "Indore"), result)
+
+
+class TestCityOptional(unittest.TestCase):
+	def test_rate_without_a_city_holds_in_every_city(self):
+		with patch(_MODULE) as mock_frappe:
+			mock_frappe.get_all.return_value = [
+				_record(city=None, delivered=90.0, name="MR-ANY"),
+				_record(city="Pune", delivered=80.0, name="MR-PUNE"),
+			]
+			result = ManualRateSource().batch_resolve(
+				[("MAT-001", "Indore"), ("MAT-001", "Pune")], PRICING_DT
+			)
+		self.assertEqual([o.rate_source_ref for o in result[("MAT-001", "Indore")]], ["MR-ANY"])
+		self.assertEqual(
+			sorted(o.rate_source_ref for o in result[("MAT-001", "Pune")]), ["MR-ANY", "MR-PUNE"]
+		)

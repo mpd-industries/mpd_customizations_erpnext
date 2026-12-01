@@ -12,6 +12,7 @@ class RateOption:
 	rate_freshness: str
 	supplier: Optional[str] = None
 	rate_source_ref: Optional[str] = None
+	rate_source_type: str = "Material Rate"
 	supplier_credit_days: int = 0
 	lead_time_days: Optional[int] = None
 	valid_to: Optional[datetime] = None
