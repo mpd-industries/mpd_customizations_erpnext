@@ -8,7 +8,9 @@ from mpd_customizations.costing.services.costing_engine import build_cost_summar
 
 
 class PricingCalculation(Document):
-	ignore_linked_doctypes = ["Pricing Request", "Material Rate", "Freight Rate"]
+	def before_cancel(self):
+		# Frappe reads this from the instance: a costing and its request cancel together.
+		self.ignore_linked_doctypes = ["Pricing Request", "Material Rate", "Freight Rate"]
 
 	def before_insert(self):
 		if not self.valid_until:
@@ -91,3 +93,49 @@ class PricingCalculation(Document):
 			# Pending requests this costing raised go; submitted rates stay, unlinked.
 			frappe.db.delete(doctype, {"pricing_calculation": self.name, "docstatus": 0})
 			frappe.db.set_value(doctype, {"pricing_calculation": self.name}, "pricing_calculation", None)
+
+	def get_print_context(self) -> dict:
+		"""What the Costing Sheet print format shows: the chosen formulation, its build-up and materials."""
+		from mpd_customizations.costing.api.workbench import _combo_view
+
+		raw = frappe.parse_json(self.costing_raw or "{}") or {}
+		combo = find_selected_combo(raw.get("combinations") or [], self.selected_combination)
+		if not combo:
+			return {"combo": None}
+		view = _combo_view(combo)
+		rate_lines = {rl.item: rl for rl in self.rate_lines}
+		materials = sorted(
+			(m for m in view["materials"] if not m["is_scrap"]), key=lambda m: m["amount"], reverse=True
+		)
+		for m in materials:
+			rl = rate_lines.get(m["item"])
+			m["source"] = (
+				f"{rl.rate_source_type or 'Material Rate'} {rl.rate_source_ref}"
+				if rl and rl.rate_source_ref
+				else ("Entered by hand" if m["rate"] else "No price")
+			)
+			m["supplier"] = rl.supplier if rl else ""
+		request = (
+			frappe.db.get_value(
+				"Pricing Request", self.pricing_request, ["quantity_kg", "priority", "notes"], as_dict=True
+			)
+			if self.pricing_request
+			else None
+		) or {}
+		return {
+			"combo": view,
+			"heads": [h for h in view["heads"] if h["amount"]],
+			"materials": materials,
+			"scrap": [m for m in view["materials"] if m["is_scrap"]],
+			"request": request,
+			# Older costings predate some keys: read them here, with fallbacks, not in the template.
+			"gross_rm": view.get("gross_rm_cost_per_kg", view.get("rm_cost_per_kg")) or 0,
+			"formulation": view.get("formulation_id") or view.get("bom"),
+			"formulation_description": view.get("formulation_description") or "",
+			"selling_price": view.get("selling_price_per_kg") or 0,
+			"title": frappe.db.get_value(
+				"Customer Product", self.customer_product_ref, "customer_product_label"
+			)
+			if self.customer_product_ref
+			else (self.item_name or self.item),
+		}

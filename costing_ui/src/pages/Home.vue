@@ -73,7 +73,7 @@ function start(row) {
 
 				<section v-if="home.data.approved.length" class="rounded-lg border border-outline-gray-2">
 					<h2 class="border-b border-outline-gray-2 px-4 py-3 text-base font-semibold text-ink-gray-8">
-						{{ __("Recently approved") }}
+						{{ __("Recently submitted") }}
 					</h2>
 					<CostingRows :rows="home.data.approved" />
 				</section>

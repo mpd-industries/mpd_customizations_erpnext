@@ -33,7 +33,7 @@ watch(
 			const data = await call("get_new_context", t);
 			ctx.value = data;
 			Object.assign(form, {
-				processor: data.defaults.processor || data.processors[0]?.name || "",
+				processor: data.defaults.processor || "",
 				quantity_kg: data.defaults.quantity_kg || null,
 				solids_content_pct: data.defaults.solids_content_pct || null,
 				priority: "Normal",
@@ -53,9 +53,10 @@ watch(
 
 const cp = computed(() => ctx.value?.customer_product);
 const title = computed(() => cp.value?.label || cp.value?.code || ctx.value?.product?.label || "");
-const processorOptions = computed(() =>
-	(ctx.value?.processors || []).map((p) => ({ label: `${p.name} · ${p.city}`, value: p.name }))
-);
+const processorOptions = computed(() => [
+	{ label: __("Decide later"), value: "" },
+	...(ctx.value?.processors || []).map((p) => ({ label: `${p.name} · ${p.city}`, value: p.name })),
+]);
 const reusable = computed(() => (ctx.value?.history || []).filter((h) => h.mode !== "Rejected"));
 const source = computed(() => reusable.value.find((h) => h.name === startFrom.value));
 const sameSite = computed(() => !source.value || source.value.processor === form.processor);
@@ -68,7 +69,7 @@ const priceTrend = computed(() =>
 		.reverse()
 );
 
-const canCreate = computed(() => form.processor && (!cp.value || cp.value.status === "Approved"));
+const canCreate = computed(() => !cp.value || cp.value.status === "Approved");
 
 async function create() {
 	creating.value = true;
@@ -127,7 +128,13 @@ function pick(row) {
 						<button type="button" class="underline" @click="openDoc('Customer Product', cp.name)">{{ __("Open it") }}</button>
 					</div>
 
-					<FormControl v-model="form.processor" type="select" :label="__('Processor')" :options="processorOptions" required />
+					<FormControl
+						v-model="form.processor"
+						type="select"
+						:label="__('Processor')"
+						:options="processorOptions"
+						:description="form.processor ? '' : startFrom ? __('Taken from the costing you start from, if it has one. You can set it while working.') : __('You can set it while working.')"
+					/>
 					<div class="grid grid-cols-2 gap-3">
 						<FormControl v-model="form.quantity_kg" type="number" :label="__('Quantity (kg)')" />
 						<FormControl
@@ -161,7 +168,7 @@ function pick(row) {
 										<span class="font-semibold tabular-nums text-ink-gray-8">{{ h.confirmed_selling_price_per_kg ? perKg(h.confirmed_selling_price_per_kg) : __("not priced") }}</span>
 									</span>
 									<span class="flex items-center gap-2 text-xs text-ink-gray-5">
-										<StatusBadge :status="h.mode === 'Approved' ? 'Approved' : h.request_status || h.mode" />
+										<StatusBadge :status="h.docstatus === 2 ? 'Cancelled' : h.docstatus === 1 ? 'Submitted' : h.request_status || h.mode" />
 										{{ date(h.creation) }} · {{ h.processor }}
 									</span>
 								</span>
@@ -251,7 +258,7 @@ function pick(row) {
 										<span class="font-medium text-ink-gray-8">{{ h.name }}</span>
 										<span class="text-ink-gray-5"> · {{ h.formulation_id || __("no formulation picked") }} · {{ h.processor }}</span>
 									</span>
-									<StatusBadge :status="h.mode === 'Approved' ? 'Approved' : h.request_status || h.mode" />
+									<StatusBadge :status="h.docstatus === 2 ? 'Cancelled' : h.docstatus === 1 ? 'Submitted' : h.request_status || h.mode" />
 									<span class="w-28 text-right font-semibold tabular-nums">{{ h.confirmed_selling_price_per_kg ? perKg(h.confirmed_selling_price_per_kg) : "—" }}</span>
 								</button>
 							</li>

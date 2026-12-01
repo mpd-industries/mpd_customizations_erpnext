@@ -23,9 +23,8 @@ class RateFetcher:
 		result = FetchResult()
 		pricing_dt = now_datetime()
 
-		city = doc.city
-		if not city:
-			frappe.throw(frappe._("City is required on this document."))
+		# No city (no processor yet): rates from any city count.
+		city = doc.city or ""
 
 		if bom_list is not None:
 			# Customer product mode: BOMs provided directly

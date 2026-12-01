@@ -79,15 +79,36 @@ def approve_customer_product(name: str):
 	return {"success": True, "status": doc.status}
 
 
-def submit_for_approval(pricing_calculation_name: str):
-	"""Sends a worked costing to the approver: submits its Pricing Request as Pending Approval."""
-	pc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
-	if pc.mode != "Ready to Quote" or not pc.selected_combination:
-		frappe.throw(_("Select a formulation before submitting for approval."))
+def check_quotable(pc):
+	"""A costing can be submitted once a formulation is picked and every rate has a price."""
+	if not pc.selected_combination:
+		frappe.throw(_("Pick the formulation to quote with first."))
 	raw = frappe.parse_json(pc.costing_raw or "{}") or {}
 	combo = next((c for c in raw.get("combinations") or [] if c.get("bom") == pc.selected_combination), None)
 	if combo and combo.get("status") == "Indicative — Rates Missing":
-		frappe.throw(_("Some rates are missing, so this price is only indicative. Add them, then submit."))
+		frappe.throw(_("Some rates have no price. Type one in or add a rate, then submit."))
+
+
+def cancel_pricing_calculation(pricing_calculation_name: str):
+	"""Voids a submitted costing and its request. Make a new costing from it to change anything."""
+	pc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
+	if pc.docstatus != 1:
+		frappe.throw(_("Only a submitted costing can be cancelled."))
+	pc.cancel()
+	if pc.pricing_request:
+		pr = frappe.get_doc("Pricing Request", pc.pricing_request)
+		if pr.docstatus == 1:
+			pr.flags.ignore_links = True
+			pr.cancel()
+		else:
+			frappe.db.set_value("Pricing Request", pr.name, "status", "Cancelled")
+	return {"success": True}
+
+
+def submit_for_approval(pricing_calculation_name: str):
+	"""Sends a worked costing to the approver: submits its Pricing Request as Pending Approval."""
+	pc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
+	check_quotable(pc)
 	if not pc.pricing_request:
 		return {"success": True, "status": pc.mode}
 
@@ -103,8 +124,7 @@ def submit_for_approval(pricing_calculation_name: str):
 def approve_pricing_calculation(pricing_calculation_name: str):
 	"""The only approval path: the workbench and both forms call this."""
 	pc = frappe.get_doc("Pricing Calculation", pricing_calculation_name)
-	if not pc.selected_combination:
-		frappe.throw(_("Select a formulation before approving."))
+	check_quotable(pc)
 	if not pc.valid_until:
 		pc.valid_until = add_days(today(), QUOTE_VALIDITY_DAYS)
 	pc.mode = "Approved"

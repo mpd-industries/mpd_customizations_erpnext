@@ -155,6 +155,12 @@ cd apps/mpd_customizations/costing_ui
 yarn install && yarn build   # yarn dev rebuilds on change
 ```
 
+### Working a costing
+
+The processor (and with it the city) is optional when a costing is started. Without one, the costing takes the processor of the costing it starts from; if that has none either, it can be set on the worksheet at any time, which re-fetches processing and freight for it. Until then processing is not costed and Material Rates from any city count. A price typed in by hand for a raw material, package or freight with no rate counts as given.
+
+**Submit** finishes a costing: it needs a chosen formulation and a price for every raw material. It submits the calculation and its request (Costing Approver), so nothing can change after; the price goes to the Standard Costed price list. A submitted costing can be cancelled (both documents are voided) or copied into a new costing, and printed or downloaded with the **Costing Sheet** print format (the worksheet's PDF button).
+
 ### Engine
 
 Creating a Pricing Request (product or approved Customer Product, processor, solids, quantity) inserts a Pricing Calculation and evaluates it. The calculation starts from a previous costing: the one the user picks in the workbench (`flags.copy_from`), else the last approved one for the product, unless the user starts fresh (`flags.start_fresh`). Reuse copies the chosen formulation, parameters, margin, charges, scrap rates, and overrides with their reasons; processing and freight only when the processor and city are the same.

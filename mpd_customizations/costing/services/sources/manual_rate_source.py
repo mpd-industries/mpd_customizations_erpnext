@@ -53,12 +53,9 @@ class ManualRateSource(BaseRateSource):
 
 		grouped: Dict[Tuple[str, str], list] = defaultdict(list)
 		for r in records:
-			if r["city"]:
-				if r["city"] in cities:
-					grouped[(r["item"], r["city"])].append(r)
-			else:
-				# No city: the rate holds wherever the item is costed.
-				for city in cities:
+			for city in cities:
+				# A rate without a city holds everywhere; a costing without a city takes any city's.
+				if not r["city"] or not city or r["city"] == city:
 					grouped[(r["item"], city)].append(r)
 
 		result = {}

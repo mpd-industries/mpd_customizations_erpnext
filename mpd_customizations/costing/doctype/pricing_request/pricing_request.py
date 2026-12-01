@@ -4,7 +4,9 @@ from frappe.model.document import Document
 
 
 class PricingRequest(Document):
-	ignore_linked_doctypes = ["Pricing Calculation"]
+	def before_cancel(self):
+		# Frappe reads this from the instance: a request and its costing cancel together.
+		self.ignore_linked_doctypes = ["Pricing Calculation"]
 
 	def after_insert(self):
 		pc_name = _create_calculation(self)
@@ -71,7 +73,14 @@ class PricingRequest(Document):
 			frappe.db.set_value(doctype, {"pricing_request": self.name}, "pricing_request", None)
 
 	def on_cancel(self):
-		frappe.db.set_value("Pricing Request", self.name, "status", "Draft")
+		# Cancelled with its costing it is void; cancelled on its own it goes back to Draft.
+		calc_cancelled = (
+			self.pricing_calculation
+			and frappe.db.get_value("Pricing Calculation", self.pricing_calculation, "docstatus") == 2
+		)
+		frappe.db.set_value(
+			"Pricing Request", self.name, "status", "Cancelled" if calc_cancelled else "Draft"
+		)
 
 
 def _run_initial_evaluation(pc_name):
@@ -122,7 +131,11 @@ def _create_calculation(pr):
 	prev_name = _previous_costing_for(pr)
 	if prev_name:
 		copy_previous_costing(pc, prev_name)
-		frappe.db.set_value("Pricing Request", pr.name, "previous_pricing_ref", prev_name)
+		update = {"previous_pricing_ref": prev_name}
+		if not pr.processor and pc.processor:
+			# No processor given: the one from the costing reused.
+			update.update({"processor": pc.processor, "city": pc.city})
+		frappe.db.set_value("Pricing Request", pr.name, update)
 	elif cp and cp.packaging_material:
 		# Pre-populate packaging line from Customer Product default
 		pc.append(
@@ -220,6 +233,11 @@ _COPY_FIELDS = (
 def copy_previous_costing(pc, prev_name):
 	"""Starts `pc` (unsaved) from costing `prev_name`: parameters, overrides, charges, scrap rates."""
 	prev = frappe.get_doc("Pricing Calculation", prev_name)
+
+	if not pc.processor and prev.processor:
+		pc.processor = prev.processor
+		pc.processor_name = prev.processor_name
+		pc.city = prev.city
 
 	for field in _COPY_FIELDS:
 		if prev.get(field):

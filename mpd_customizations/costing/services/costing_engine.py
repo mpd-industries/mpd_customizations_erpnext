@@ -119,7 +119,8 @@ class CostingEngine:
 				amount = compute_rm_line_amount(qty_per_kg, working_rate)
 				gross_rm_cost += amount
 
-				if freshness == "Missing":
+				# A rate typed in by hand counts as given, so a costing can be finished without a quote.
+				if freshness == "Missing" and not working_rate:
 					missing_items.append(bi["item_code"])
 				elif freshness == "Expired":
 					expired_items.append(bi["item_code"])
@@ -205,9 +206,15 @@ class CostingEngine:
 			selling_price = total_cost_per_kg + credit_charge + commission + margin
 
 			# Combination status based on rate quality (never blocks calculation)
-			pkg_missing = any((pl.rate_freshness == "Missing") for pl in (doc.packaging_lines or []))
+			pkg_missing = any(
+				pl.rate_freshness == "Missing" and not pl.working_rate_per_unit
+				for pl in (doc.packaging_lines or [])
+			)
 			pkg_expired = any((pl.rate_freshness == "Expired") for pl in (doc.packaging_lines or []))
-			del_missing = any((dl.rate_freshness == "Missing") for dl in (doc.delivery_lines or []))
+			del_missing = any(
+				dl.rate_freshness == "Missing" and not dl.working_freight_per_kg
+				for dl in (doc.delivery_lines or [])
+			)
 			del_expired = any((dl.rate_freshness == "Expired") for dl in (doc.delivery_lines or []))
 
 			if missing_items or pkg_missing or del_missing:
@@ -343,21 +350,9 @@ class CostingEngine:
 		else:
 			if not doc.item:
 				frappe.throw(frappe._("Product is required."))
-			if not doc.city:
-				frappe.throw(frappe._("City is required on the Pricing Calculation."))
-
 			bom_exists = frappe.db.exists("BOM", {"item": doc.item, "is_active": 1, "docstatus": 1})
 			if not bom_exists:
 				frappe.throw(frappe._("No BOM found for item {0}.").format(doc.item))
-
-			if doc.processor:
-				processor_city = frappe.db.get_value("Processor", doc.processor, "city")
-				if processor_city and processor_city != doc.city:
-					frappe.throw(
-						frappe._(
-							"Processor {0} is configured for city {1}, but this calculation is for city {2}."
-						).format(doc.processor, processor_city, doc.city)
-					)
 
 			boms = frappe.get_all(
 				"BOM",
@@ -641,18 +636,14 @@ def _update_pending_rate_items(doc, fetch_result, mode: str):
 	for item_code in items_to_request:
 		existing = frappe.db.exists(
 			"Material Rate",
-			{
-				"item": item_code,
-				"city": city,
-				"docstatus": 0,
-			},
+			{"item": item_code, "city": city or ["is", "not set"], "docstatus": 0},
 		)
-		if not existing and city:
+		if not existing:
 			frappe.get_doc(
 				{
 					"doctype": "Material Rate",
 					"item": item_code,
-					"city": city,
+					"city": city or None,
 					"pricing_calculation": doc.name,
 					"pricing_request": doc.pricing_request or "",
 					"product": product,

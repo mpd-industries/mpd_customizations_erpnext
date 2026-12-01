@@ -20,7 +20,7 @@ defineProps({ rows: { type: Array, required: true } });
 						{{ [r.customer_name, r.processor, r.name, ago(r.modified)].filter(Boolean).join(" · ") }}
 					</span>
 				</span>
-				<StatusBadge :status="r.mode === 'Approved' ? 'Approved' : r.request_status || r.mode" />
+				<StatusBadge :status="r.docstatus === 2 ? 'Cancelled' : r.docstatus === 1 ? 'Submitted' : r.request_status || r.mode" />
 				<span class="hidden w-28 text-right text-sm font-semibold tabular-nums text-ink-gray-8 sm:block">
 					{{ r.confirmed_selling_price_per_kg ? perKg(r.confirmed_selling_price_per_kg) : "—" }}
 				</span>

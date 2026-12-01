@@ -59,9 +59,7 @@ def get_home():
 		order_by="modified desc",
 		limit=30,
 	)
-	approved = frappe.get_list(
-		PC, filters={"mode": "Approved"}, fields=fields, order_by="modified desc", limit=8
-	)
+	approved = frappe.get_list(PC, filters={"docstatus": 1}, fields=fields, order_by="modified desc", limit=8)
 	rows = open_calcs + approved
 	_attach_request_info(rows)
 	_attach_labels(rows)
@@ -362,6 +360,8 @@ def update_worksheet(name: str, changes):
 
 	if changes.get("revert_all"):
 		_revert_all(doc)
+	if "processor" in changes:
+		_apply_processor(doc, changes["processor"])
 	_apply_params(doc, changes.get("params") or {})
 	_apply_rates(doc, changes.get("rates") or [])
 	_apply_rows(doc, "scrap_lines", "item", changes.get("scrap") or [], ("rate_per_kg", "notes"))
@@ -423,6 +423,31 @@ def submit_for_approval(name: str):
 
 
 @frappe.whitelist(methods=["POST"])
+def submit_costing(name: str):
+	"""Finishes the costing: submits it (and its request) so it can no longer change."""
+	_check_workbench_access()
+	from mpd_customizations.costing.services.pricing_workflow import approve_pricing_calculation
+
+	_check_approver()
+	doc = frappe.get_doc(PC, name)
+	if doc.docstatus != 0:
+		frappe.throw(_("This costing is already submitted."))
+	approve_pricing_calculation(name)
+	return _worksheet(frappe.get_doc(PC, name))
+
+
+@frappe.whitelist(methods=["POST"])
+def cancel_costing(name: str):
+	"""Voids a submitted costing. To change it, make a new costing from it."""
+	_check_workbench_access()
+	from mpd_customizations.costing.services.pricing_workflow import cancel_pricing_calculation
+
+	_check_approver()
+	cancel_pricing_calculation(name)
+	return _worksheet(frappe.get_doc(PC, name))
+
+
+@frappe.whitelist(methods=["POST"])
 def approve(name: str):
 	_check_workbench_access()
 	from mpd_customizations.costing.services.pricing_workflow import approve_pricing_calculation
@@ -457,6 +482,26 @@ def _check_approver():
 
 def _evaluate(name):
 	CostingEngine(get_default_registry(), get_config()).evaluate(name, "workbench")
+
+
+def _apply_processor(doc, processor):
+	"""Sets or changes the processor: its city, processing charge and dispatch point come with it."""
+	processor = processor or None
+	if processor == (doc.processor or None):
+		return
+	info = (
+		frappe.db.get_value("Processor", processor, ["processor_name", "city"], as_dict=True)
+		if processor
+		else {}
+	)
+	doc.processor = processor
+	doc.processor_name = (info or {}).get("processor_name") or ""
+	doc.city = (info or {}).get("city") or ""
+	# Re-fetched for the new processor on the evaluation that follows.
+	doc.set("processing_lines", [])
+	doc.set("delivery_lines", [])
+	if doc.pricing_request:
+		frappe.db.set_value(PR, doc.pricing_request, {"processor": processor, "city": doc.city})
 
 
 def _apply_params(doc, params):
@@ -655,8 +700,10 @@ def _worksheet(doc):
 	)
 
 	status = pr.get("status") or doc.mode
-	if doc.mode == "Approved":
-		status = "Approved"
+	if doc.docstatus == 2:
+		status = "Cancelled"
+	elif doc.docstatus == 1:
+		status = "Submitted"
 	elif doc.mode == "Rejected":
 		status = "Rejected"
 
@@ -799,6 +846,7 @@ def _worksheet(doc):
 		},
 		"previous": previous,
 		"pending_rates": pending_rates,
+		"processors": frappe.get_all("Processor", fields=["name", "city"], order_by="name asc"),
 		"perms": _perms(doc),
 	}
 
