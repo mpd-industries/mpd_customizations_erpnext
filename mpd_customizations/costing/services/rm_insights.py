@@ -83,6 +83,7 @@ def purchase_history(items: list[str], since=None) -> list[dict]:
 			pi.supplier,
 			pi.supplier_name,
 			pi.name.as_("invoice"),
+			pi.due_date,
 			pii.base_net_rate,
 			pii.conversion_factor,
 			pii.stock_qty,
@@ -96,6 +97,8 @@ def purchase_history(items: list[str], since=None) -> list[dict]:
 	for r in rows:
 		r["rate"] = flt(r.pop("base_net_rate")) / (flt(r.pop("conversion_factor")) or 1.0)
 		r["qty"] = flt(r.pop("stock_qty"))
+		due = r.pop("due_date")
+		r["credit_days"] = max((getdate(due) - getdate(r["date"])).days, 0) if due else 0
 	return rows
 
 
@@ -298,6 +301,21 @@ def _current_rate(rates: list[dict], city=None) -> dict | None:
 	return None
 
 
+def _latest_rate(rates: list[dict], city=None) -> dict | None:
+	"""The Material Rate that started most recently (valid or not), today or before."""
+	day = getdate(today())
+	scoped = [
+		r
+		for r in rates
+		if (not city or not r["city"] or r["city"] == city) and getdate(r["valid_from"]) <= day
+	]
+	if not scoped:
+		return None
+	r = max(scoped, key=lambda r: (getdate(r["valid_from"]), -(r["rate_60d_equivalent"] or 0)))
+	expired = r["valid_to"] and getdate(r["valid_to"]) < day
+	return {**_rate_view(r), "freshness": "Expired" if expired else "Current"}
+
+
 def _rate_view(r: dict) -> dict:
 	return {
 		"name": r["name"],
@@ -363,12 +381,14 @@ def rm_summary(items: list[str], city=None) -> dict:
 		out[item] = {
 			**info.get(item, {"item": item, "label": item, "stock_uom": ""}),
 			"material_rate": _current_rate(rs, city),
+			"latest_material_rate": _latest_rate(rs, city),
 			"last_purchase": {
 				"rate": last["rate"],
 				"date": str(last["date"]),
 				"supplier": last["supplier_name"] or last["supplier"],
 				"supplier_id": last["supplier"],
 				"invoice": last["invoice"],
+				"credit_days": last["credit_days"],
 			}
 			if last
 			else None,

@@ -1,13 +1,10 @@
 """The monthly RMC price list: raw material cost of every product at the latest rates.
 
-Each raw material is priced, in order of preference, at:
-
-1. the cheaper (at 60-day credit) of its cheapest valid Material Rate and its latest Purchase Order
-   still inside the PO validity window (Costing Configuration, default 90 days),
-2. else the latest of: the last price paid on a purchase invoice, the last Purchase Order price,
-3. else its most recent expired Material Rate,
-4. else, if it is an intermediate with its own active BOM, that BOM's RMC,
-5. else nothing: the product's RMC is then understated and the row says which RMs were missing.
+Each raw material is priced at its most recent price, whatever the source: the latest of its
+newest Material Rate (by valid-from date), its last Purchase Order and its last Purchase Invoice,
+all at 60-day credit. On the same day a quote beats an order, and an order beats an invoice.
+If it has none of these and is an intermediate with its own active BOM, that BOM's RMC is used;
+otherwise it is missing, the product's RMC is understated, and the row says which RMs had no price.
 
 RMC per unit of product = Σ(stock qty per unit × rate) × (1 + process loss %). Scrap credits
 are not taken off: scrap rates are entered per costing, not kept as master data.
@@ -19,7 +16,7 @@ BOM's RMC also goes to the "RMC" price list as an Item Price per product.
 from collections import defaultdict
 
 import frappe
-from frappe.utils import add_days, flt, get_first_day, getdate, now_datetime, today
+from frappe.utils import flt, get_first_day, getdate, now_datetime, today
 
 from mpd_customizations.costing.services import rm_insights
 from mpd_customizations.costing.services.config import get_config
@@ -56,9 +53,9 @@ def build(month=None) -> str:
 	doc.products = len({r["item"] for r in rows})
 	doc.complete = len({r["item"] for r in rows if r["is_default"] and not r["rates_missing"]})
 	doc.notes = (
-		"Each raw material at its cheapest valid Material Rate (60-day credit), else the last price paid, "
-		"else its last expired Material Rate, else its own formulation's RMC. Includes process loss; "
-		"scrap credits are not deducted."
+		"Each raw material at its most recent price: the latest of its newest Material Rate, last purchase "
+		"order and last purchase invoice (all at 60-day credit), else its own formulation's RMC. "
+		"Includes process loss; scrap credits are not deducted."
 	)
 	doc.set("items", [])
 	for r in rows:
@@ -101,12 +98,12 @@ def compute() -> list[dict]:
 
 	memo = {}
 	config = get_config()
-	po_cutoff = getdate(add_days(today(), -config.po_rate_validity_days))
 
-	def po_rate(lo):
+	def equalised(doc):
+		"""An order or invoice price at 60-day credit, like a Material Rate's."""
 		return compute_equalized_rate(
-			flt(lo["rate"]),
-			lo.get("credit_days") or 0,
+			flt(doc["rate"]),
+			doc.get("credit_days") or 0,
 			config.supplier_financing_rate_pct,
 			config.credit_benefit_rate_pct,
 		)
@@ -141,24 +138,22 @@ def compute() -> list[dict]:
 
 	def rate_for(item, trail):
 		s = summary.get(item) or {}
-		mr = s.get("material_rate")
-		lo = s.get("last_order")
-		current = []
-		if mr and mr.get("freshness") == "Current":
-			current.append(
-				(flt(mr["rate_60d_equivalent"] or mr["delivered_rate"]), "material_rate", mr["name"])
-			)
-		if lo and getdate(lo["date"]) >= po_cutoff:
-			current.append((po_rate(lo), "purchase_order", lo["order"]))
-		if current:
-			return min(current, key=lambda c: c[0])
-		lp = s.get("last_purchase")
-		if lp and (not lo or getdate(lp["date"]) >= getdate(lo["date"])):
-			return flt(lp["rate"]), "purchase", lp["invoice"]
-		if lo:
-			return po_rate(lo), "purchase_order", lo["order"]
+		# The most recent price wins, whatever its source. Same day: quote, then order, then invoice.
+		candidates = []
+		mr = s.get("latest_material_rate")
 		if mr:
-			return flt(mr["rate_60d_equivalent"] or mr["delivered_rate"]), "expired", mr["name"]
+			source = "material_rate" if mr["freshness"] == "Current" else "expired"
+			rate = flt(mr["rate_60d_equivalent"] or mr["delivered_rate"])
+			candidates.append((getdate(mr["valid_from"]), 0, rate, source, mr["name"]))
+		lo = s.get("last_order")
+		if lo:
+			candidates.append((getdate(lo["date"]), 1, equalised(lo), "purchase_order", lo["order"]))
+		lp = s.get("last_purchase")
+		if lp:
+			candidates.append((getdate(lp["date"]), 2, equalised(lp), "purchase", lp["invoice"]))
+		if candidates:
+			_day, _rank, rate, source, ref = max(candidates, key=lambda c: (c[0], -c[1]))
+			return rate, source, ref
 		own = default_bom.get(item)
 		if own and item not in trail:
 			return bom_cost(own, trail)[0], "formulation", own

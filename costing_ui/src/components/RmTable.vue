@@ -57,7 +57,7 @@ function setRate(r, value) {
 			<h2 class="text-base font-semibold text-ink-gray-8">
 				{{ __("Raw materials") }} <span class="text-ink-gray-5">· {{ rows.length }}</span>
 			</h2>
-			<span class="text-xs text-ink-gray-5">{{ __("Rates are per kg at 60-day credit. Click a material for its history.") }}</span>
+			<span class="text-xs text-ink-gray-5">{{ __("Each rate is the newest price: Material Rate, purchase order or invoice, at 60-day credit. Click a material for its history.") }}</span>
 		</div>
 		<div class="overflow-x-auto">
 			<table class="w-full min-w-[60rem] text-sm">
@@ -82,6 +82,7 @@ function setRate(r, value) {
 										<StatusBadge :status="r.state" />
 										<span>{{ r.rl.supplier || __("no supplier") }}</span>
 										<span v-if="r.rl.rate_source_type === 'Purchase Order'" class="rounded bg-surface-blue-2 px-1 text-ink-blue-7">{{ __("PO") }} {{ r.rl.rate_source_ref }}</span>
+										<span v-else-if="r.rl.rate_source_type === 'Purchase Invoice'" class="rounded bg-surface-gray-2 px-1 text-ink-gray-7">{{ __("Invoice") }} {{ r.rl.rate_source_ref }}</span>
 										<span v-if="r.rl.rate_valid_to">· {{ __("till {0}", [date(r.rl.rate_valid_to)]) }}</span>
 										<span v-if="r.rl.quote_count > 1">· {{ __("{0} live quotes", [r.rl.quote_count]) }}</span>
 									</span>
